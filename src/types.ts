@@ -8,7 +8,14 @@ export type AppId =
   | 'paint'
   | 'clock'
   | 'taskmanager'
-  | 'settings';
+  | 'settings'
+  | 'browser'
+  | 'studio'
+  | 'media'
+  | 'vault'
+  | 'focus'
+  | 'store'
+  | 'hub';
 
 export type Language = 'ar' | 'en' | 'fr';
 export type ThemeMode = 'light' | 'dark';

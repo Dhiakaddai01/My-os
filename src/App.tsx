@@ -31,6 +31,7 @@ import { DesktopIcons } from './components/DesktopIcons';
 import { WindowFrame } from './components/WindowFrame';
 import { CommandLauncher } from './components/CommandLauncher';
 import { WindowSwitcher } from './components/WindowSwitcher';
+import { OfflineIndicator } from './components/OfflineIndicator';
 
 const LazyWindowContent: React.FC<{ win: WindowState }> = ({ win }) => {
   const entry = APP_REGISTRY[win.appId];
@@ -344,6 +345,7 @@ const DesktopShell: React.FC = () => {
       <RunDialog />
       <ClipboardOverlay />
       <LockScreen />
+      <OfflineIndicator language={settings.language} />
 
       {/* Real Night Light Screen Filter */}
       {settings.nightLight && (

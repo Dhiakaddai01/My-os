@@ -12,7 +12,7 @@ export const DesktopIcons: React.FC = () => {
   const desktopApps: AppId[] = ALL_APP_IDS.filter((id) => APP_REGISTRY[id].showOnDesktop);
 
   return (
-    <div className="fixed top-4 start-3 z-10 grid grid-flow-col grid-rows-5 gap-2 sm:grid-rows-6 sm:gap-2 select-none">
+    <div className="fixed top-3 start-3 bottom-14 z-10 grid grid-flow-col auto-cols-[84px] grid-rows-[repeat(auto-fill,82px)] gap-1.5 select-none overflow-hidden">
       {desktopApps.map((appId) => {
         const label = getAppLabel(appId, settings.language);
         return (

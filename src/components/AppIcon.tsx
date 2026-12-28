@@ -5,10 +5,17 @@ import {
   CalendarDays,
   CheckSquare,
   Clock,
+  Compass,
+  FileSpreadsheet,
   FileText,
+  Film,
   FolderOpen,
+  Globe,
   Palette,
   Settings,
+  ShieldCheck,
+  Store,
+  Target,
   Terminal,
 } from 'lucide-react';
 import { AppId } from '../types';
@@ -27,6 +34,13 @@ const ICON_MAP: Record<
   calculator: { Icon: Calculator, bg: 'bg-slate-600', fg: 'text-white' },
   taskmanager: { Icon: Activity, bg: 'bg-indigo-600', fg: 'text-white' },
   settings: { Icon: Settings, bg: 'bg-zinc-600', fg: 'text-white' },
+  browser: { Icon: Globe, bg: 'bg-blue-600', fg: 'text-white' },
+  studio: { Icon: FileSpreadsheet, bg: 'bg-teal-600', fg: 'text-white' },
+  media: { Icon: Film, bg: 'bg-purple-600', fg: 'text-white' },
+  vault: { Icon: ShieldCheck, bg: 'bg-emerald-700', fg: 'text-white' },
+  focus: { Icon: Target, bg: 'bg-orange-600', fg: 'text-white' },
+  store: { Icon: Store, bg: 'bg-violet-600', fg: 'text-white' },
+  hub: { Icon: Compass, bg: 'bg-gradient-to-br from-blue-600 to-cyan-500', fg: 'text-white' },
 };
 
 interface AppIconProps {

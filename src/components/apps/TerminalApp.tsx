@@ -37,6 +37,12 @@ export const TerminalApp: React.FC<{ windowId: string }> = () => {
   const [input, setInput] = useState('');
   const [cmdHistory, setCmdHistory] = useState<string[]>([]);
   const [historyIndex, setHistoryIndex] = useState(-1);
+  const [envVars, setEnvVars] = useState<Record<string, string>>({
+    OS: 'My-os',
+    SHELL: 'mysh',
+    USER: settings.userName || 'user',
+    LANG: settings.language,
+  });
   const [entries, setEntries] = useState<HistoryEntry[]>([
     { id: 1, type: 'out', text: s.terminalWelcome },
   ]);
@@ -113,7 +119,8 @@ export const TerminalApp: React.FC<{ windowId: string }> = () => {
             '  grep <word> | head [n] | tail [n] | sort | wc',
             'System:',
             '  open <app> | workspace <1|2|3> | tile | lock | notify <msg>',
-            '  theme dark|light | lang ar|en|fr | whoami | date | plugins | clear',
+            '  env | export KEY=VAL | theme dark|light | lang ar|en|fr | whoami | date | plugins | clear',
+            'Tips: Press Tab for autocomplete. Use rm --dry-run <name> to preview.',
           ].join('\n'),
         };
       case 'clear':
@@ -236,11 +243,30 @@ export const TerminalApp: React.FC<{ windowId: string }> = () => {
         return res.ok ? { output: `Renamed ${src.node.name} -> ${parts[2]}` } : { output: res.error || 'Error', isError: true };
       }
       case 'rm': {
-        if (!arg) return { output: 'Usage: rm <name>', isError: true };
-        const target = children.find((f) => f.name === arg);
-        if (!target) return { output: `rm: not found: ${arg}`, isError: true };
+        if (!arg) return { output: 'Usage: rm [--dry-run] <name>', isError: true };
+        const isDry = parts[1] === '--dry-run';
+        const targetName = isDry ? parts.slice(2).join(' ') : arg;
+        const target = children.find((f) => f.name === targetName);
+        if (!target) return { output: `rm: not found: ${targetName}`, isError: true };
+        if (isDry) {
+          return { output: `[dry-run] Would move "${targetName}" (${target.type}) to Trash.` };
+        }
         moveFileToTrash(target.id);
-        return { output: `Moved to Trash: ${arg}` };
+        return { output: `Moved to Trash: ${targetName}` };
+      }
+      case 'env':
+        return {
+          output: Object.entries(envVars)
+            .map(([k, v]) => `${k}=${v}`)
+            .join('\n'),
+        };
+      case 'export': {
+        const eq = arg.indexOf('=');
+        if (eq <= 0) return { output: 'Usage: export KEY=VALUE', isError: true };
+        const k = arg.slice(0, eq).trim().toUpperCase();
+        const v = arg.slice(eq + 1).trim();
+        setEnvVars((prev) => ({ ...prev, [k]: v }));
+        return { output: `Exported ${k}=${v}` };
       }
       case 'trash': {
         const trashed = getTrashedFiles(files);
@@ -366,6 +392,23 @@ export const TerminalApp: React.FC<{ windowId: string }> = () => {
         const next = historyIndex - 1;
         setHistoryIndex(next);
         setInput(cmdHistory[next]);
+      }
+    } else if (e.key === 'Tab') {
+      e.preventDefault();
+      const baseCmds = [
+        'help', 'clear', 'pwd', 'ls', 'cd', 'mkdir', 'touch', 'cat', 'cp', 'mv', 'rm',
+        'trash', 'restore', 'undo', 'redo', 'grep', 'sort', 'head', 'tail', 'wc',
+        'env', 'export', 'open', 'workspace', 'tile', 'lock', 'notify', 'theme', 'lang',
+        'whoami', 'date', 'plugins', 'run',
+      ];
+      const trimmed = input.trimStart();
+      if (trimmed.startsWith('open ')) {
+        const partial = trimmed.slice(5).toLowerCase();
+        const match = ALL_APP_IDS.find((id) => id.startsWith(partial));
+        if (match) setInput(`open ${match}`);
+      } else if (!trimmed.includes(' ')) {
+        const match = baseCmds.find((c) => c.startsWith(trimmed.toLowerCase()));
+        if (match) setInput(match);
       }
     }
   };

@@ -5,6 +5,7 @@ export interface SearchHit {
   id: string;
   title: string;
   snippet: string;
+  matchReason?: 'name' | 'content' | 'task' | 'event';
 }
 
 interface SearchInput {
@@ -42,6 +43,7 @@ function runSyncSearch({ query, files, tasks, events }: SearchInput): SearchHit[
         id: f.id,
         title: f.name,
         snippet: bodyIdx >= 0 ? body.slice(start, start + 80).replace(/\s+/g, ' ') : body.slice(0, 80).replace(/\s+/g, ' '),
+        matchReason: nameMatch ? 'name' : 'content',
       });
     }
   }
@@ -53,6 +55,7 @@ function runSyncSearch({ query, files, tasks, events }: SearchInput): SearchHit[
         id: t.id,
         title: t.title,
         snippet: t.dueDate,
+        matchReason: 'task',
       });
     }
   }
@@ -64,6 +67,7 @@ function runSyncSearch({ query, files, tasks, events }: SearchInput): SearchHit[
         id: e.id,
         title: e.title,
         snippet: `${e.date} ${e.time}`,
+        matchReason: 'event',
       });
     }
   }

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { LayoutGrid, RotateCw, Trash2, X } from 'lucide-react';
+import { Download, LayoutGrid, RotateCw, Trash2, X } from 'lucide-react';
 import { useOS } from '../../context/OSContext';
 import { APP_REGISTRY, getAppLabel } from '../../engine/appRegistry';
 import { perfMonitor } from '../../engine/performance';
@@ -23,10 +23,40 @@ export const TaskManagerApp: React.FC<{ windowId: string }> = () => {
   const s = useStrings(settings.language);
   const [tab, setTab] = useState<'apps' | 'logs'>('apps');
   const [quota, setQuota] = useState<{ usage: number; quota: number } | null>(null);
+  const [swActive, setSwActive] = useState<string>('checking');
 
   useEffect(() => {
     estimateStorageQuota().then(setQuota);
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker
+        .getRegistrations()
+        .then((regs) => setSwActive(regs.length > 0 ? 'active' : 'ready'))
+        .catch(() => setSwActive('unavailable'));
+    } else {
+      setSwActive('unsupported');
+    }
   }, [windows.length]);
+
+  const exportDiagnostics = () => {
+    const report = {
+      generatedAt: new Date().toISOString(),
+      storageEngine,
+      serviceWorker: swActive,
+      openWindows: windows.map((w) => ({ appId: w.appId, workspaceId: w.workspaceId, minimized: w.isMinimized })),
+      metrics: perfMonitor.getMetrics(),
+      storageSummary: perfMonitor.getStorageSummary(),
+      quota,
+      kernelLogsCount: kernelLogs.length,
+      recentLogs: kernelLogs.slice(-20),
+    };
+    const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `myos-diagnostics-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const metrics = perfMonitor.getMetrics();
   const storageSummary = perfMonitor.getStorageSummary();
@@ -66,27 +96,37 @@ export const TaskManagerApp: React.FC<{ windowId: string }> = () => {
           </button>
         </div>
 
-        {tab === 'apps' ? (
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
-            onClick={tileCurrentWorkspace}
+            onClick={exportDiagnostics}
             className="h-7 px-2.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-1.5 cursor-pointer"
           >
-            <LayoutGrid className="w-3.5 h-3.5" />
-            <span>{s.tileWindows}</span>
+            <Download className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">JSON</span>
           </button>
-        ) : (
-          kernelLogs.length > 0 && (
+          {tab === 'apps' ? (
             <button
               type="button"
-              onClick={clearKernelLogs}
-              className="h-7 px-2.5 rounded-lg text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center gap-1 cursor-pointer"
+              onClick={tileCurrentWorkspace}
+              className="h-7 px-2.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-1.5 cursor-pointer"
             >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>{s.clearLog}</span>
+              <LayoutGrid className="w-3.5 h-3.5" />
+              <span>{s.tileWindows}</span>
             </button>
-          )
-        )}
+          ) : (
+            kernelLogs.length > 0 && (
+              <button
+                type="button"
+                onClick={clearKernelLogs}
+                className="h-7 px-2.5 rounded-lg text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center gap-1 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{s.clearLog}</span>
+              </button>
+            )
+          )}
+        </div>
       </div>
 
       {/* Real Storage Summary */}

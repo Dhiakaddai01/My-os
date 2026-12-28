@@ -13,6 +13,7 @@ import {
   Plus,
   Puzzle,
   RotateCcw,
+  Search,
   ShieldCheck,
   SlidersHorizontal,
   Sun,
@@ -26,6 +27,7 @@ import { AccentColor, Language } from '../../types';
 import { useOS } from '../../context/OSContext';
 import { useStrings } from '../../i18n';
 import { WALLPAPERS } from '../../data/wallpapers';
+import { PWAInstallButton } from '../PWAInstallButton';
 
 type SettingsTab =
   | 'system'
@@ -70,6 +72,8 @@ export const SettingsApp: React.FC<{ windowId: string }> = () => {
   const [pluginCmd, setPluginCmd] = useState('');
   const [pluginTitle, setPluginTitle] = useState('');
   const [pluginScript, setPluginScript] = useState('');
+  const [navSearch, setNavSearch] = useState('');
+  const [lastBackupHash, setLastBackupHash] = useState<string | null>(null);
   const importRef = useRef<HTMLInputElement>(null);
 
   const accentName = (id: AccentColor) => {
@@ -87,8 +91,15 @@ export const SettingsApp: React.FC<{ windowId: string }> = () => {
     return wp.nameEn;
   };
 
-  const handleExport = () => {
+  const handleExport = async () => {
     const json = exportWorkspaceJson();
+    if (typeof crypto?.subtle !== 'undefined') {
+      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(json));
+      const hex = Array.from(new Uint8Array(digest))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+      setLastBackupHash(hex);
+    }
     const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -149,7 +160,20 @@ export const SettingsApp: React.FC<{ windowId: string }> = () => {
           </div>
         </div>
 
-        {navItems.map((item) => {
+        <div className="hidden sm:block relative mb-2">
+          <Search className="w-3.5 h-3.5 text-slate-400 absolute start-2.5 top-2" />
+          <input
+            type="text"
+            value={navSearch}
+            onChange={(e) => setNavSearch(e.target.value)}
+            placeholder={settings.language === 'ar' ? 'بحث بالإعدادات...' : 'Find setting...'}
+            className="w-full h-7 ps-8 pe-2 rounded-lg text-[11px] bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 outline-none focus:border-blue-500"
+          />
+        </div>
+
+        {navItems
+          .filter((item) => !navSearch.trim() || item.label.toLowerCase().includes(navSearch.trim().toLowerCase()))
+          .map((item) => {
           const active = tab === item.id;
           return (
             <button
@@ -623,7 +647,7 @@ export const SettingsApp: React.FC<{ windowId: string }> = () => {
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={handleExport}
+                onClick={() => void handleExport()}
                 className="px-3.5 py-2 rounded-lg text-xs font-medium border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-1.5 cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
@@ -668,6 +692,12 @@ export const SettingsApp: React.FC<{ windowId: string }> = () => {
                 <span>{s.safeRecovery}</span>
               </button>
             </div>
+
+            {lastBackupHash && (
+              <div className="p-3 rounded-xl border border-emerald-500/25 bg-emerald-500/5 text-[11px] font-mono-tabular break-all text-emerald-800 dark:text-emerald-200">
+                SHA-256: {lastBackupHash}
+              </div>
+            )}
 
             <div className="space-y-2">
               <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
@@ -764,6 +794,10 @@ export const SettingsApp: React.FC<{ windowId: string }> = () => {
                 <span className="font-medium uppercase">{settings.language}</span>
                 <span className="text-slate-500">{s.diagnosticsTab}</span>
                 <span className="font-mono-tabular">{kernelLogs.length}</span>
+              </div>
+              <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs text-slate-500">PWA</span>
+                <PWAInstallButton language={settings.language} />
               </div>
             </div>
           </div>
