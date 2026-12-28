@@ -28,6 +28,7 @@ export const TerminalApp: React.FC<{ windowId: string }> = () => {
     switchWorkspace,
     tileCurrentWorkspace,
     pushNotification,
+    lockSystem,
     plugins,
   } = useOS();
   const s = useStrings(settings.language);
@@ -111,8 +112,8 @@ export const TerminalApp: React.FC<{ windowId: string }> = () => {
             'Pipes & Filters (use |):',
             '  grep <word> | head [n] | tail [n] | sort | wc',
             'System:',
-            '  open <app> | workspace <1|2|3> | tile | notify <msg>',
-            '  theme dark|light | lang ar|en | whoami | date | plugins | clear',
+            '  open <app> | workspace <1|2|3> | tile | lock | notify <msg>',
+            '  theme dark|light | lang ar|en|fr | whoami | date | plugins | clear',
           ].join('\n'),
         };
       case 'clear':
@@ -296,6 +297,9 @@ export const TerminalApp: React.FC<{ windowId: string }> = () => {
         openApp(appArg);
         return { output: `Opened ${appArg}` };
       }
+      case 'lock':
+        lockSystem();
+        return { output: 'Screen locked.' };
       case 'theme':
         if (arg === 'dark' || arg === 'light') {
           updateSettings({ theme: arg });
@@ -303,11 +307,11 @@ export const TerminalApp: React.FC<{ windowId: string }> = () => {
         }
         return { output: 'Usage: theme dark | light', isError: true };
       case 'lang':
-        if (arg === 'ar' || arg === 'en') {
+        if (arg === 'ar' || arg === 'en' || arg === 'fr') {
           updateSettings({ language: arg });
           return { output: `Language set to ${arg}` };
         }
-        return { output: 'Usage: lang ar | en', isError: true };
+        return { output: 'Usage: lang ar | en | fr', isError: true };
       default:
         return { output: `Command not found: ${cmd}. Type help.`, isError: true };
     }

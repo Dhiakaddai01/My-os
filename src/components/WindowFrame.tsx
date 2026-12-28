@@ -38,6 +38,8 @@ export const WindowFrame: React.FC<WindowFrameProps> = ({
   const isRtl = settings.language === 'ar';
 
   const frameRef = useRef<HTMLElement>(null);
+  const snapTimerRef = useRef<number | null>(null);
+  const [showSnapMenu, setShowSnapMenu] = useState(false);
   const [dragOffset, setDragOffset] = useState<{ dx: number; dy: number } | null>(null);
   const dragStateRef = useRef<{
     startX: number;
@@ -55,6 +57,16 @@ export const WindowFrame: React.FC<WindowFrameProps> = ({
   } | null>(null);
 
   if (win.isMinimized) return null;
+
+  const applyZone = (zone: Exclude<SnapZone, null>) => {
+    setShowSnapMenu(false);
+    if (zone === 'top') {
+      toggleMaximizeWindow(win.id);
+    } else {
+      const rect = getSnapRect(zone, window.innerWidth, window.innerHeight);
+      applyWindowRect(win.id, rect.x, rect.y, rect.width, rect.height, false);
+    }
+  };
 
   const handleHeaderPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement).closest('button, select')) return;
@@ -95,15 +107,10 @@ export const WindowFrame: React.FC<WindowFrameProps> = ({
     const dy = e.clientY - drag.startY;
 
     if (drag.snapZone) {
-      if (drag.snapZone === 'top') {
-        toggleMaximizeWindow(win.id);
-      } else {
-        const rect = getSnapRect(drag.snapZone, window.innerWidth, window.innerHeight);
-        applyWindowRect(win.id, rect.x, rect.y, rect.width, rect.height, false);
-      }
+      applyZone(drag.snapZone);
     } else if (dx !== 0 || dy !== 0) {
       const nextX = Math.max(-win.width + 120, Math.min(window.innerWidth - 120, drag.origX + dx));
-      const nextY = Math.max(36, Math.min(window.innerHeight - 96, drag.origY + dy));
+      const nextY = Math.max(0, Math.min(window.innerHeight - 92, drag.origY + dy));
       moveWindow(win.id, nextX, nextY);
     }
 
@@ -132,9 +139,9 @@ export const WindowFrame: React.FC<WindowFrameProps> = ({
     const dy = e.clientY - rs.startY;
     const nextW = Math.max(
       def.minWidth,
-      Math.min(window.innerWidth - 16, rs.origW + (isRtl ? -dx : dx)),
+      Math.min(window.innerWidth - 12, rs.origW + (isRtl ? -dx : dx)),
     );
-    const nextH = Math.max(def.minHeight, Math.min(window.innerHeight - 96, rs.origH + dy));
+    const nextH = Math.max(def.minHeight, Math.min(window.innerHeight - 52, rs.origH + dy));
     resizeWindow(win.id, nextW, nextH);
   };
 
@@ -153,13 +160,7 @@ export const WindowFrame: React.FC<WindowFrameProps> = ({
   const ty = dragOffset ? dragOffset.dy : 0;
 
   const frameStyle: React.CSSProperties = win.isMaximized
-    ? {
-        top: 36,
-        left: 0,
-        right: 0,
-        bottom: 68,
-        zIndex: win.zIndex,
-      }
+    ? { top: 0, left: 0, right: 0, bottom: 48, zIndex: win.zIndex }
     : {
         top: 0,
         left: 0,
@@ -184,11 +185,11 @@ export const WindowFrame: React.FC<WindowFrameProps> = ({
         if (!isActive) focusWindow(win.id);
       }}
       className={`animate-window-pop fixed flex flex-col overflow-hidden bg-white dark:bg-slate-900 border ${
-        win.isMaximized ? 'rounded-none border-x-0 border-t-0' : 'rounded-xl'
+        win.isMaximized ? 'rounded-none border-0' : 'rounded-xl'
       } ${
         isActive
           ? 'border-slate-900/20 dark:border-white/20 shadow-2xl shadow-slate-950/35'
-          : 'border-slate-900/12 dark:border-white/10 shadow-lg shadow-slate-950/20 opacity-95'
+          : 'border-slate-900/12 dark:border-white/10 shadow-lg shadow-slate-950/20 opacity-96'
       }`}
     >
       {/* Window Title Bar */}
@@ -197,27 +198,27 @@ export const WindowFrame: React.FC<WindowFrameProps> = ({
         onPointerMove={handleHeaderPointerMove}
         onPointerUp={handleHeaderPointerUp}
         onDoubleClick={() => toggleMaximizeWindow(win.id)}
-        className="h-11 px-3 flex items-center justify-between gap-2 bg-slate-50/95 dark:bg-slate-950/80 border-b border-slate-200/80 dark:border-slate-800 select-none shrink-0 touch-none cursor-grab active:cursor-grabbing"
+        className="relative h-10 px-3 flex items-center justify-between gap-2 bg-slate-100/95 dark:bg-slate-950/85 border-b border-slate-200/90 dark:border-slate-800 select-none shrink-0 touch-none cursor-grab active:cursor-grabbing"
       >
         <div className="flex items-center gap-2 min-w-0">
           <AppIcon appId={win.appId} size="sm" />
-          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+          <h2 className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
             {titleLabel}
           </h2>
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
-          {/* Move to workspace selector */}
+        <div className="flex items-center gap-0.5 shrink-0">
+          {/* Move to Desktop */}
           <select
             value={win.workspaceId}
             onChange={(e) => moveWindowToWorkspace(win.id, e.target.value)}
             title={s.moveToWorkspace}
             aria-label={s.moveToWorkspace}
-            className="hidden sm:block h-6 px-1.5 rounded text-[11px] bg-transparent hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400 outline-none cursor-pointer"
+            className="hidden sm:block h-6 px-1.5 rounded text-[10px] bg-transparent hover:bg-slate-200/80 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400 outline-none cursor-pointer"
           >
             {settings.workspaces.map((ws, i) => (
               <option key={ws.id} value={ws.id} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">
-                {i + 1}. {settings.language === 'ar' ? ws.nameAr : ws.nameEn}
+                {i + 1}. {settings.language === 'ar' ? ws.nameAr : settings.language === 'fr' ? ws.nameFr || ws.nameEn : ws.nameEn}
               </option>
             ))}
           </select>
@@ -227,7 +228,7 @@ export const WindowFrame: React.FC<WindowFrameProps> = ({
             onClick={() => reloadWindow(win.id)}
             title={s.reloadWindow}
             aria-label={s.reloadWindow}
-            className="w-6 h-6 rounded-md flex items-center justify-center text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+            className="w-7 h-7 rounded-md flex items-center justify-center text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/80 dark:hover:bg-slate-800 transition-colors cursor-pointer"
           >
             <RotateCw className="w-3 h-3" />
           </button>
@@ -237,29 +238,137 @@ export const WindowFrame: React.FC<WindowFrameProps> = ({
             onClick={() => minimizeWindow(win.id)}
             title={s.minimize}
             aria-label={s.minimize}
-            className="w-7 h-7 rounded-md flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+            className="w-9 h-7 rounded-md flex items-center justify-center text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/80 dark:hover:bg-slate-800 transition-colors cursor-pointer"
           >
             <Minus className="w-3.5 h-3.5" />
           </button>
-          <button
-            type="button"
-            onClick={() => toggleMaximizeWindow(win.id)}
-            title={win.isMaximized ? s.restore : s.maximize}
-            aria-label={win.isMaximized ? s.restore : s.maximize}
-            className="w-7 h-7 rounded-md flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+
+          {/* Maximize button with Windows 11 Snap Layouts Hover Picker */}
+          <div
+            className="relative"
+            onMouseEnter={() => {
+              if (snapTimerRef.current) window.clearTimeout(snapTimerRef.current);
+              snapTimerRef.current = window.setTimeout(() => setShowSnapMenu(true), 280);
+            }}
+            onMouseLeave={() => {
+              if (snapTimerRef.current) window.clearTimeout(snapTimerRef.current);
+              snapTimerRef.current = window.setTimeout(() => setShowSnapMenu(false), 180);
+            }}
           >
-            {win.isMaximized ? (
-              <Minimize2 className="w-3.5 h-3.5" />
-            ) : (
-              <Maximize2 className="w-3.5 h-3.5" />
+            <button
+              type="button"
+              onClick={() => toggleMaximizeWindow(win.id)}
+              title={win.isMaximized ? s.restore : s.maximize}
+              aria-label={win.isMaximized ? s.restore : s.maximize}
+              className="w-9 h-7 rounded-md flex items-center justify-center text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/80 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+            >
+              {win.isMaximized ? (
+                <Minimize2 className="w-3 h-3" />
+              ) : (
+                <Maximize2 className="w-3 h-3" />
+              )}
+            </button>
+
+            {showSnapMenu && (
+              <div
+                dir="ltr"
+                className="hidden sm:grid absolute top-8 end-0 z-50 w-56 p-2.5 grid-cols-3 gap-2 rounded-xl win-mica border border-slate-300/80 dark:border-slate-700 shadow-2xl"
+              >
+                {/* Layout 1: 50 / 50 */}
+                <div className="h-11 grid grid-cols-2 gap-1">
+                  <button
+                    type="button"
+                    onClick={() => applyZone('left')}
+                    className="rounded bg-slate-300/80 dark:bg-slate-700 hover:bg-blue-500 transition-colors cursor-pointer"
+                    aria-label="Left half"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => applyZone('right')}
+                    className="rounded bg-slate-300/80 dark:bg-slate-700 hover:bg-blue-500 transition-colors cursor-pointer"
+                    aria-label="Right half"
+                  />
+                </div>
+                {/* Layout 2: 65 / 35 */}
+                <div className="h-11 grid grid-cols-3 gap-1">
+                  <button
+                    type="button"
+                    onClick={() => applyZone('left-wide')}
+                    className="col-span-2 rounded bg-slate-300/80 dark:bg-slate-700 hover:bg-blue-500 transition-colors cursor-pointer"
+                    aria-label="Wide left"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => applyZone('right-narrow')}
+                    className="rounded bg-slate-300/80 dark:bg-slate-700 hover:bg-blue-500 transition-colors cursor-pointer"
+                    aria-label="Narrow right"
+                  />
+                </div>
+                {/* Layout 3: 3 columns */}
+                <div className="h-11 grid grid-cols-3 gap-1">
+                  <button
+                    type="button"
+                    onClick={() => applyZone('col-1')}
+                    className="rounded bg-slate-300/80 dark:bg-slate-700 hover:bg-blue-500 transition-colors cursor-pointer"
+                    aria-label="Column 1"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => applyZone('col-2')}
+                    className="rounded bg-slate-300/80 dark:bg-slate-700 hover:bg-blue-500 transition-colors cursor-pointer"
+                    aria-label="Column 2"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => applyZone('col-3')}
+                    className="rounded bg-slate-300/80 dark:bg-slate-700 hover:bg-blue-500 transition-colors cursor-pointer"
+                    aria-label="Column 3"
+                  />
+                </div>
+                {/* Layout 4: 4 Quarters */}
+                <div className="col-span-2 h-11 grid grid-cols-2 grid-rows-2 gap-1">
+                  <button
+                    type="button"
+                    onClick={() => applyZone('top-left')}
+                    className="rounded bg-slate-300/80 dark:bg-slate-700 hover:bg-blue-500 transition-colors cursor-pointer"
+                    aria-label="Top left"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => applyZone('top-right')}
+                    className="rounded bg-slate-300/80 dark:bg-slate-700 hover:bg-blue-500 transition-colors cursor-pointer"
+                    aria-label="Top right"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => applyZone('bottom-left')}
+                    className="rounded bg-slate-300/80 dark:bg-slate-700 hover:bg-blue-500 transition-colors cursor-pointer"
+                    aria-label="Bottom left"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => applyZone('bottom-right')}
+                    className="rounded bg-slate-300/80 dark:bg-slate-700 hover:bg-blue-500 transition-colors cursor-pointer"
+                    aria-label="Bottom right"
+                  />
+                </div>
+                {/* Full */}
+                <button
+                  type="button"
+                  onClick={() => applyZone('top')}
+                  className="h-11 rounded bg-slate-300/80 dark:bg-slate-700 hover:bg-blue-500 transition-colors cursor-pointer"
+                  aria-label="Maximize"
+                />
+              </div>
             )}
-          </button>
+          </div>
+
           <button
             type="button"
             onClick={() => closeWindow(win.id)}
             title={s.close}
             aria-label={s.close}
-            className="w-7 h-7 rounded-md flex items-center justify-center text-slate-500 hover:text-white dark:text-slate-400 dark:hover:text-white hover:bg-rose-600 dark:hover:bg-rose-600 transition-colors cursor-pointer"
+            className="w-9 h-7 rounded-md flex items-center justify-center text-slate-600 hover:text-white dark:text-slate-400 dark:hover:text-white hover:bg-rose-600 dark:hover:bg-rose-600 transition-colors cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>

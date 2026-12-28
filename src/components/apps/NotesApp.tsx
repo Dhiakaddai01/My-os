@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { FilePlus, Search, Trash2 } from 'lucide-react';
+import { Copy, Download, FilePlus, Search, Trash2, WrapText, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { useOS } from '../../context/OSContext';
 import { useStrings } from '../../i18n';
 
@@ -9,38 +9,46 @@ interface NotesAppProps {
 }
 
 export const NotesApp: React.FC<NotesAppProps> = ({ fileId }) => {
-  const { settings, files, createFileNode, updateFileNode, moveFileToTrash } = useOS();
+  const {
+    settings,
+    files,
+    createFileNode,
+    updateFileNode,
+    moveFileToTrash,
+    copyTextToClipboard,
+    pushNotification,
+  } = useOS();
   const s = useStrings(settings.language);
-  const [search, setSearch] = useState('');
 
-  const textFiles = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return files
-      .filter((f) => f.type === 'file' && !f.trashedAt)
-      .filter(
-        (f) =>
-          !q ||
-          f.name.toLowerCase().includes(q) ||
-          (f.content ?? '').toLowerCase().includes(q),
-      )
-      .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
-  }, [files, search]);
-
-  const [selectedId, setSelectedId] = useState<string | null>(
-    fileId ?? textFiles[0]?.id ?? null,
+  const activeFiles = useMemo(
+    () => files.filter((f) => f.type === 'file' && !f.trashedAt),
+    [files],
   );
 
-  useEffect(() => {
-    if (fileId && files.some((f) => f.id === fileId && f.type === 'file' && !f.trashedAt)) {
-      setSelectedId(fileId);
-    }
-  }, [fileId, files]);
+  const [tabIds, setTabIds] = useState<string[]>(() => {
+    const first = fileId ?? activeFiles[0]?.id;
+    return first ? [first] : [];
+  });
+  const [selectedId, setSelectedId] = useState<string | null>(
+    fileId ?? activeFiles[0]?.id ?? null,
+  );
+  const [fontSize, setFontSize] = useState(15);
+  const [wordWrap, setWordWrap] = useState(true);
+  const [showFind, setShowFind] = useState(false);
+  const [findQuery, setFindQuery] = useState('');
+  const [replaceQuery, setReplaceQuery] = useState('');
 
-  const selectedFile =
-    files.find((f) => f.id === selectedId && f.type === 'file' && !f.trashedAt) ?? null;
+  useEffect(() => {
+    if (fileId && activeFiles.some((f) => f.id === fileId)) {
+      setSelectedId(fileId);
+      setTabIds((prev) => (prev.includes(fileId) ? prev : [...prev, fileId]));
+    }
+  }, [fileId, activeFiles]);
+
+  const selectedFile = activeFiles.find((f) => f.id === selectedId) ?? null;
 
   const handleNewNote = () => {
-    const base = files.filter((f) => f.type === 'file' && !f.trashedAt).length + 1;
+    const base = activeFiles.length + 1;
     let candidate = settings.language === 'ar' ? `ملاحظة ${base}.txt` : `note-${base}.txt`;
     let res = createFileNode(candidate, 'file', null, '');
     if (res.error) {
@@ -48,17 +56,36 @@ export const NotesApp: React.FC<NotesAppProps> = ({ fileId }) => {
       res = createFileNode(candidate, 'file', null, '');
     }
     if (res.node) {
+      setTabIds((prev) => [...prev, res.node!.id]);
       setSelectedId(res.node.id);
-      setSearch('');
     }
   };
 
-  const handleDelete = (id: string) => {
-    moveFileToTrash(id);
+  const closeTab = (id: string) => {
+    const next = tabIds.filter((t) => t !== id);
+    setTabIds(next);
     if (selectedId === id) {
-      const remaining = files.filter((f) => f.type === 'file' && !f.trashedAt && f.id !== id);
-      setSelectedId(remaining[0]?.id ?? null);
+      setSelectedId(next[next.length - 1] ?? null);
     }
+  };
+
+  const handleReplaceAll = () => {
+    if (!selectedFile || !findQuery) return;
+    const content = selectedFile.content ?? '';
+    const updated = content.split(findQuery).join(replaceQuery);
+    updateFileNode(selectedFile.id, { content: updated });
+    pushNotification(s.replaceAll, findQuery, 'success');
+  };
+
+  const handleDownload = () => {
+    if (!selectedFile) return;
+    const blob = new Blob([selectedFile.content ?? ''], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = selectedFile.name;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const content = selectedFile?.content ?? '';
@@ -66,118 +93,201 @@ export const NotesApp: React.FC<NotesAppProps> = ({ fileId }) => {
   const charCount = content.length;
 
   return (
-    <div className="flex flex-1 min-h-0 overflow-hidden">
-      {/* Sidebar list */}
-      <aside className="w-56 sm:w-64 shrink-0 border-e border-slate-200 dark:border-slate-800 flex flex-col bg-slate-50/70 dark:bg-slate-950/40">
-        <div className="p-3 border-b border-slate-200 dark:border-slate-800 space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-              {s.allNotes}
-            </span>
-            <button
-              type="button"
-              onClick={handleNewNote}
-              title={s.newNote}
-              className="h-7 px-2.5 rounded-md flex items-center gap-1 text-xs font-medium text-white cursor-pointer"
-              style={{ backgroundColor: 'var(--os-accent)' }}
+    <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+      {/* Windows 11 Notepad Tab Strip */}
+      <div className="px-2 pt-1.5 bg-slate-100/90 dark:bg-slate-950/75 border-b border-slate-200 dark:border-slate-800 flex items-center gap-1 overflow-x-auto">
+        {tabIds.map((id) => {
+          const f = activeFiles.find((item) => item.id === id);
+          if (!f) return null;
+          const active = f.id === selectedId;
+          return (
+            <div
+              key={f.id}
+              onClick={() => setSelectedId(f.id)}
+              className={`group flex items-center gap-2 px-3 py-1.5 rounded-t-lg text-xs cursor-pointer max-w-[180px] shrink-0 transition-colors ${
+                active
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-medium border border-b-0 border-slate-200 dark:border-slate-800'
+                  : 'text-slate-600 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-800/70'
+              }`}
             >
-              <FilePlus className="w-3.5 h-3.5" />
-              <span>{s.newNote}</span>
-            </button>
-          </div>
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute top-1/2 -translate-y-1/2 start-2.5 pointer-events-none" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={s.searchFiles}
-              className="w-full h-8 ps-8 pe-2.5 rounded-lg text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 outline-none focus:border-blue-500"
-            />
-          </div>
-        </div>
-
-        <div className="flex-1 overflow-y-auto os-scroll divide-y divide-slate-200/60 dark:divide-slate-800/60">
-          {textFiles.length === 0 ? (
-            <div className="p-4 text-center text-xs text-slate-500 dark:text-slate-400">
-              {s.noNotes}
-            </div>
-          ) : (
-            textFiles.map((file) => {
-              const active = file.id === selectedFile?.id;
-              const preview = (file.content ?? '').replace(/\s+/g, ' ').trim();
-              return (
-                <button
-                  key={file.id}
-                  type="button"
-                  onClick={() => setSelectedId(file.id)}
-                  className={`w-full p-3 text-start transition-colors cursor-pointer ${
-                    active
-                      ? 'bg-white dark:bg-slate-800/90'
-                      : 'hover:bg-slate-100/80 dark:hover:bg-slate-800/40'
-                  }`}
-                >
-                  <div className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
-                    {file.name}
-                  </div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                    {preview || s.noteBodyPlaceholder}
-                  </div>
-                </button>
-              );
-            })
-          )}
-        </div>
-      </aside>
-
-      {/* Editor pane */}
-      <div className="flex-1 min-w-0 flex flex-col">
-        {selectedFile ? (
-          <>
-            <div className="px-4 py-2.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
-              <input
-                type="text"
-                value={selectedFile.name}
-                onChange={(e) => updateFileNode(selectedFile.id, { name: e.target.value })}
-                placeholder={s.noteTitlePlaceholder}
-                className="flex-1 min-w-0 bg-transparent text-base font-semibold text-slate-900 dark:text-white outline-none"
-              />
+              <span className="truncate">{f.name}</span>
               <button
                 type="button"
-                onClick={() => handleDelete(selectedFile.id)}
-                title={s.moveToTrash}
-                className="p-1.5 rounded-md text-slate-500 hover:text-rose-600 hover:bg-rose-50 dark:text-slate-400 dark:hover:text-rose-400 dark:hover:bg-rose-950/50 transition-colors cursor-pointer shrink-0"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  closeTab(f.id);
+                }}
+                className="p-0.5 rounded hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer shrink-0"
               >
-                <Trash2 className="w-4 h-4" />
+                <X className="w-3 h-3" />
               </button>
             </div>
-            <textarea
-              value={content}
-              onChange={(e) => updateFileNode(selectedFile.id, { content: e.target.value })}
-              placeholder={s.noteBodyPlaceholder}
-              className="flex-1 w-full p-5 bg-transparent resize-none outline-none text-[15px] leading-relaxed text-slate-800 dark:text-slate-100 os-scroll"
-            />
-            <div className="px-4 py-2 border-t border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 flex items-center justify-between tabular-nums">
-              <span>
-                {wordCount} {s.words} · {charCount} {s.characters}
-              </span>
-              <span>{s.saved}</span>
-            </div>
-          </>
-        ) : (
-          <div className="flex-1 flex flex-col items-center justify-center text-center p-6">
-            <p className="text-sm text-slate-600 dark:text-slate-300">{s.selectNote}</p>
+          );
+        })}
+
+        <button
+          type="button"
+          onClick={handleNewNote}
+          title={s.newTab}
+          className="mb-1 ms-1 w-7 h-7 rounded-md flex items-center justify-center hover:bg-slate-200 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+        >
+          <FilePlus className="w-3.5 h-3.5" />
+        </button>
+      </div>
+
+      {/* Action Toolbar */}
+      {selectedFile && (
+        <div className="px-3 py-1.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-slate-900">
+          <input
+            type="text"
+            value={selectedFile.name}
+            onChange={(e) => updateFileNode(selectedFile.id, { name: e.target.value })}
+            placeholder={s.noteTitlePlaceholder}
+            className="flex-1 min-w-[140px] bg-transparent text-xs font-semibold text-slate-900 dark:text-white outline-none"
+          />
+
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowFind((p) => !p)}
+              title={s.findPlaceholder}
+              className={`p-1.5 rounded-md cursor-pointer ${showFind ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400' : 'hover:bg-slate-100 dark:hover:bg-slate-800'}`}
+            >
+              <Search className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setWordWrap((p) => !p)}
+              title={s.wordWrap}
+              className={`p-1.5 rounded-md cursor-pointer ${wordWrap ? 'bg-slate-100 dark:bg-slate-800' : 'opacity-60 hover:opacity-100'}`}
+            >
+              <WrapText className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setFontSize((p) => Math.max(11, p - 1))}
+              className="p-1.5 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              aria-label="Zoom out"
+            >
+              <ZoomOut className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setFontSize((p) => Math.min(26, p + 1))}
+              className="p-1.5 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              aria-label="Zoom in"
+            >
+              <ZoomIn className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                copyTextToClipboard(content);
+                pushNotification(s.copy, selectedFile.name, 'success');
+              }}
+              title={s.copy}
+              className="p-1.5 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              <Copy className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={handleDownload}
+              title={s.downloadFile}
+              className="p-1.5 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                moveFileToTrash(selectedFile.id);
+                closeTab(selectedFile.id);
+              }}
+              title={s.moveToTrash}
+              className="p-1.5 rounded-md text-slate-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Find & Replace Bar */}
+      {showFind && selectedFile && (
+        <div className="px-3 py-2 bg-slate-50 dark:bg-slate-950/50 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-2 text-xs">
+          <input
+            type="text"
+            value={findQuery}
+            onChange={(e) => setFindQuery(e.target.value)}
+            placeholder={s.findPlaceholder}
+            className="h-7 px-2.5 rounded-md bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 outline-none"
+          />
+          <input
+            type="text"
+            value={replaceQuery}
+            onChange={(e) => setReplaceQuery(e.target.value)}
+            placeholder={s.replacePlaceholder}
+            className="h-7 px-2.5 rounded-md bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 outline-none"
+          />
+          <button
+            type="button"
+            onClick={handleReplaceAll}
+            className="h-7 px-3 rounded-md text-white font-medium cursor-pointer"
+            style={{ backgroundColor: 'var(--os-accent)' }}
+          >
+            {s.replaceAll}
+          </button>
+        </div>
+      )}
+
+      {/* Editor Body */}
+      {selectedFile ? (
+        <>
+          <textarea
+            value={content}
+            onChange={(e) => updateFileNode(selectedFile.id, { content: e.target.value })}
+            placeholder={s.noteBodyPlaceholder}
+            style={{ fontSize }}
+            className={`flex-1 w-full p-5 bg-transparent resize-none outline-none leading-relaxed text-slate-800 dark:text-slate-100 os-scroll ${
+              wordWrap ? 'whitespace-pre-wrap' : 'whitespace-pre overflow-x-auto'
+            }`}
+          />
+          <div className="px-4 py-1.5 border-t border-slate-200 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400 flex items-center justify-between tabular-nums">
+            <span>
+              {wordCount} {s.words} · {charCount} {s.characters} · {fontSize}px
+            </span>
+            <span>{s.saved}</span>
+          </div>
+        </>
+      ) : (
+        <div className="flex-1 flex flex-col items-center justify-center text-center p-6 gap-3">
+          <p className="text-sm text-slate-500 dark:text-slate-400">{s.selectNote}</p>
+          <div className="flex flex-wrap justify-center gap-2">
             <button
               type="button"
               onClick={handleNewNote}
-              className="mt-4 px-4 py-2 rounded-lg text-xs font-medium text-white cursor-pointer"
+              className="px-4 py-2 rounded-lg text-xs font-medium text-white cursor-pointer"
               style={{ backgroundColor: 'var(--os-accent)' }}
             >
-              {s.newNote}
+              {s.newTab}
             </button>
+            {activeFiles.slice(0, 4).map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => {
+                  setTabIds((p) => (p.includes(f.id) ? p : [...p, f.id]));
+                  setSelectedId(f.id);
+                }}
+                className="px-3 py-2 rounded-lg text-xs border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                {f.name}
+              </button>
+            ))}
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 };

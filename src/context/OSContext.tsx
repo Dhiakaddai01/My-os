@@ -2,7 +2,9 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import {
   AppId,
   CalendarEvent,
+  ClipboardItem,
   FileNode,
+  KernelLogEntry,
   NotificationItem,
   OSPlugin,
   OSSettings,
@@ -11,14 +13,12 @@ import {
   TaskPriority,
   WindowPayload,
   WindowState,
+  WorkspaceDefinition,
 } from '../types';
 import { APP_REGISTRY, resolveAppForFile } from '../engine/appRegistry';
 import { eventBus } from '../engine/eventBus';
-import {
-  collectSubtreeIds,
-  getFolderChain,
-  validateFileName,
-} from '../engine/vfs';
+import { playSystemChime } from '../engine/audio';
+import { collectSubtreeIds, getFolderChain, validateFileName } from '../engine/vfs';
 import {
   clearAllStorage,
   createSnapshot,
@@ -30,7 +30,14 @@ import {
 import { clampWindowToViewport, computeTileLayout } from '../engine/snapping';
 import { perfMonitor } from '../engine/performance';
 import { DEFAULT_PLUGINS, matchShortcut } from '../engine/pluginSystem';
-import { DEFAULT_SETTINGS, DEFAULT_SHORTCUTS, DEFAULT_WORKSPACES, INITIAL_EVENTS, INITIAL_FILES, INITIAL_TASKS } from '../data/seed';
+import {
+  DEFAULT_SETTINGS,
+  DEFAULT_SHORTCUTS,
+  DEFAULT_WORKSPACES,
+  INITIAL_EVENTS,
+  INITIAL_FILES,
+  INITIAL_TASKS,
+} from '../data/seed';
 
 function uid(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
@@ -41,8 +48,8 @@ function createInitialWindows(): WindowState[] {
   const def = APP_REGISTRY.notes;
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
-  const width = Math.min(def.defaultWidth, Math.max(320, vw - 80));
-  const height = Math.min(def.defaultHeight, Math.max(360, vh - 150));
+  const width = Math.min(def.defaultWidth, Math.max(320, vw - 90));
+  const height = Math.min(def.defaultHeight, Math.max(360, vh - 120));
   return [
     {
       id: 'win-notes-initial',
@@ -50,7 +57,7 @@ function createInitialWindows(): WindowState[] {
       workspaceId: 'ws-1',
       instanceNumber: 1,
       x: isNarrow ? 0 : Math.max(24, Math.round((vw - width) / 2)),
-      y: isNarrow ? 0 : Math.max(52, Math.round((vh - height) / 2) - 18),
+      y: isNarrow ? 0 : Math.max(20, Math.round((vh - height - 52) / 2)),
       width,
       height,
       zIndex: 10,
@@ -67,7 +74,11 @@ interface OSContextValue {
   storageEngine: 'indexeddb' | 'localstorage';
   settings: OSSettings;
   updateSettings: (patch: Partial<OSSettings>) => void;
+  locked: boolean;
+  lockSystem: () => void;
+  unlockSystem: () => void;
   files: FileNode[];
+  recentFileIds: string[];
   createFileNode: (
     name: string,
     type: 'folder' | 'file',
@@ -112,10 +123,30 @@ interface OSContextValue {
   applyWindowRect: (id: string, x: number, y: number, width: number, height: number, maximized?: boolean) => void;
   moveWindowToWorkspace: (id: string, workspaceId: string) => void;
   switchWorkspace: (workspaceId: string) => void;
+  addWorkspace: () => void;
+  removeWorkspace: (workspaceId: string) => void;
   tileCurrentWorkspace: () => void;
   safeResetLayout: () => void;
+  closeAllFlyouts: () => void;
+  startOpen: boolean;
+  setStartOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  quickSettingsOpen: boolean;
+  setQuickSettingsOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  calendarFlyoutOpen: boolean;
+  setCalendarFlyoutOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  taskViewOpen: boolean;
+  setTaskViewOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  widgetsOpen: boolean;
+  setWidgetsOpen: React.Dispatch<React.SetStateAction<boolean>>;
   launcherOpen: boolean;
   setLauncherOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  runDialogOpen: boolean;
+  setRunDialogOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  clipboardOpen: boolean;
+  setClipboardOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  clipboardHistory: ClipboardItem[];
+  copyTextToClipboard: (text: string) => void;
+  clearClipboardHistory: () => void;
   notifications: NotificationItem[];
   toasts: NotificationItem[];
   notificationCenterOpen: boolean;
@@ -126,6 +157,8 @@ interface OSContextValue {
   dismissToast: (id: string) => void;
   switcherOpen: boolean;
   setSwitcherOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  kernelLogs: KernelLogEntry[];
+  clearKernelLogs: () => void;
   plugins: OSPlugin[];
   addPlugin: (plugin: Omit<OSPlugin, 'id'>) => void;
   togglePlugin: (id: string) => void;
@@ -144,7 +177,9 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   const [hydrated, setHydrated] = useState(false);
   const [storageEngine, setStorageEngine] = useState<'indexeddb' | 'localstorage'>('indexeddb');
   const [settings, setSettings] = useState<OSSettings>(DEFAULT_SETTINGS);
+  const [locked, setLocked] = useState(false);
   const [files, setFiles] = useState<FileNode[]>(INITIAL_FILES);
+  const [recentFileIds, setRecentFileIds] = useState<string[]>(['file-welcome', 'file-roadmap']);
   const [tasks, setTasks] = useState<TaskItem[]>(INITIAL_TASKS);
   const [events, setEvents] = useState<CalendarEvent[]>(INITIAL_EVENTS);
   const [windows, setWindows] = useState<WindowState[]>(() => createInitialWindows());
@@ -152,18 +187,71 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [toasts, setToasts] = useState<NotificationItem[]>([]);
   const [snapshots, setSnapshots] = useState<StoredSnapshot[]>([]);
+  const [clipboardHistory, setClipboardHistory] = useState<ClipboardItem[]>([]);
+  const [kernelLogs, setKernelLogs] = useState<KernelLogEntry[]>([]);
 
+  // Windows 11 Flyouts
+  const [startOpen, setStartOpen] = useState(false);
+  const [quickSettingsOpen, setQuickSettingsOpen] = useState(false);
+  const [calendarFlyoutOpen, setCalendarFlyoutOpen] = useState(false);
+  const [taskViewOpen, setTaskViewOpen] = useState(false);
+  const [widgetsOpen, setWidgetsOpen] = useState(false);
   const [launcherOpen, setLauncherOpen] = useState(false);
+  const [runDialogOpen, setRunDialogOpen] = useState(false);
+  const [clipboardOpen, setClipboardOpen] = useState(false);
   const [notificationCenterOpen, setNotificationCenterOpen] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
 
-  // Undo / Redo stacks for virtual filesystem
   const undoStackRef = useRef<FileNode[][]>([]);
   const redoStackRef = useRef<FileNode[][]>([]);
   const [historyVersion, setHistoryVersion] = useState(0);
-
-  const zCounterRef = useRef(30);
+  const zCounterRef = useRef(40);
   const saveTimerRef = useRef<number | null>(null);
+
+  const logKernel = useCallback((level: KernelLogEntry['level'], source: string, message: string) => {
+    setKernelLogs((prev) =>
+      [
+        {
+          id: uid('klog'),
+          level,
+          source,
+          message,
+          createdAt: new Date().toISOString(),
+        },
+        ...prev,
+      ].slice(0, 60),
+    );
+  }, []);
+
+  // Global runtime error capture into Kernel Diagnostics Log
+  useEffect(() => {
+    const onError = (e: ErrorEvent) => {
+      logKernel('error', 'runtime', e.message || 'Unhandled error');
+    };
+    const onRejection = (e: PromiseRejectionEvent) => {
+      const msg = e.reason instanceof Error ? e.reason.message : String(e.reason ?? 'Promise rejected');
+      logKernel('warning', 'promise', msg);
+    };
+    window.addEventListener('error', onError);
+    window.addEventListener('unhandledrejection', onRejection);
+    return () => {
+      window.removeEventListener('error', onError);
+      window.removeEventListener('unhandledrejection', onRejection);
+    };
+  }, [logKernel]);
+
+  const closeAllFlyouts = useCallback(() => {
+    setStartOpen(false);
+    setQuickSettingsOpen(false);
+    setCalendarFlyoutOpen(false);
+    setTaskViewOpen(false);
+    setWidgetsOpen(false);
+    setLauncherOpen(false);
+    setRunDialogOpen(false);
+    setClipboardOpen(false);
+    setNotificationCenterOpen(false);
+    setSwitcherOpen(false);
+  }, []);
 
   const pushNotification = useCallback(
     (title: string, body?: string, level: NotificationItem['level'] = 'info') => {
@@ -175,16 +263,18 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
         createdAt: new Date().toISOString(),
         read: false,
       };
-      setNotifications((prev) => [item, ...prev].slice(0, 40));
-      setToasts((prev) => [item, ...prev].slice(0, 3));
-      window.setTimeout(() => {
-        setToasts((prev) => prev.filter((t) => t.id !== item.id));
-      }, 4000);
+      setNotifications((prev) => [item, ...prev].slice(0, 50));
+      if (!settings.dnd) {
+        setToasts((prev) => [item, ...prev].slice(0, 3));
+        playSystemChime('notify', settings.volume, settings.muted);
+        window.setTimeout(() => {
+          setToasts((prev) => prev.filter((t) => t.id !== item.id));
+        }, 3800);
+      }
     },
-    [],
+    [settings.dnd, settings.volume, settings.muted],
   );
 
-  // Subscribe to EventBus notification channel
   useEffect(() => {
     return eventBus.on('notification:push', (p) => {
       pushNotification(p.title, p.body, p.level);
@@ -198,10 +288,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       const result = await loadWorkspaceFromStorage();
       if (!active) return;
 
-      if (result.engine !== 'none') {
-        setStorageEngine(result.engine);
-      }
-
+      if (result.engine !== 'none') setStorageEngine(result.engine);
       if (result.data) {
         const d = result.data;
         const mergedSettings: OSSettings = {
@@ -219,6 +306,8 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
         if (Array.isArray(d.events)) setEvents(d.events);
         if (Array.isArray(d.plugins)) setPlugins(d.plugins);
         if (Array.isArray(d.notifications)) setNotifications(d.notifications);
+        if (Array.isArray(d.recentFileIds)) setRecentFileIds(d.recentFileIds);
+        if (Array.isArray(d.clipboardHistory)) setClipboardHistory(d.clipboardHistory);
 
         if (Array.isArray(d.windows) && d.windows.length > 0) {
           const vw = window.innerWidth;
@@ -239,26 +328,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           setWindows(restored);
         }
 
-        if (result.migratedFromV1) {
-          pushNotification(
-            mergedSettings.language === 'ar'
-              ? 'تمت ترقية مساحة العمل إلى الإصدار الجديد'
-              : 'Workspace migrated to v2 storage',
-            mergedSettings.language === 'ar'
-              ? 'تم نقل ملفاتك ومهامك تلقائياً إلى IndexedDB.'
-              : 'Your files and tasks were migrated to IndexedDB.',
-            'success',
-          );
-        }
-        if (result.recoveredFromBackup) {
-          pushNotification(
-            mergedSettings.language === 'ar'
-              ? 'تم استرداد البيانات من النسخة الاحتياطية'
-              : 'Recovered from backup snapshot',
-            undefined,
-            'warning',
-          );
-        }
+        logKernel('info', 'kernel', `Booted successfully (${result.engine})`);
       }
 
       const snaps = await listSnapshots();
@@ -268,7 +338,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     return () => {
       active = false;
     };
-  }, [pushNotification]);
+  }, [logKernel]);
 
   // Debounced atomic persistence
   useEffect(() => {
@@ -284,7 +354,9 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
         events,
         windows,
         plugins,
-        notifications: notifications.slice(0, 25),
+        notifications: notifications.slice(0, 30),
+        recentFileIds: recentFileIds.slice(0, 12),
+        clipboardHistory: clipboardHistory.slice(0, 20),
       };
       try {
         const res = await saveWorkspaceAtomically(payload);
@@ -293,28 +365,27 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
         eventBus.emit('storage:saved', res);
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Storage write failed';
+        logKernel('error', 'storage', msg);
         eventBus.emit('storage:error', { message: msg });
-        pushNotification(
-          settings.language === 'ar' ? 'تعذر حفظ البيانات' : 'Failed to save workspace',
-          msg,
-          'error',
-        );
       }
-    }, 320);
+    }, 300);
 
     return () => {
       if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
     };
-  }, [hydrated, settings, files, tasks, events, windows, plugins, notifications, pushNotification]);
+  }, [hydrated, settings, files, tasks, events, windows, plugins, notifications, recentFileIds, clipboardHistory, logKernel]);
 
-  // Sync HTML attributes for theme, language, RTL/LTR, and accent
+  // Sync HTML attributes for theme, language, RTL/LTR, accent, font scale, accessibility
   useEffect(() => {
     const root = document.documentElement;
     root.classList.toggle('dark', settings.theme === 'dark');
+    root.classList.toggle('high-contrast', Boolean(settings.highContrast));
+    root.classList.toggle('reduced-motion', Boolean(settings.reducedMotion));
     root.lang = settings.language;
     root.dir = settings.language === 'ar' ? 'rtl' : 'ltr';
     root.setAttribute('data-accent', settings.accent);
-  }, [settings.theme, settings.language, settings.accent]);
+    root.style.setProperty('--os-font-scale', String((settings.fontScale || 100) / 100));
+  }, [settings.theme, settings.language, settings.accent, settings.fontScale, settings.highContrast, settings.reducedMotion]);
 
   // Viewport clamping on window resize
   useEffect(() => {
@@ -334,7 +405,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
   const recordFsHistory = useCallback((prevSnapshot: FileNode[]) => {
     undoStackRef.current.push(prevSnapshot);
-    if (undoStackRef.current.length > 30) undoStackRef.current.shift();
+    if (undoStackRef.current.length > 35) undoStackRef.current.shift();
     redoStackRef.current = [];
     setHistoryVersion((v) => v + 1);
   }, []);
@@ -366,6 +437,28 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   const updateSettings = useCallback((patch: Partial<OSSettings>) => {
     setSettings((prev) => ({ ...prev, ...patch }));
   }, []);
+
+  const lockSystem = useCallback(() => {
+    closeAllFlyouts();
+    setLocked(true);
+  }, [closeAllFlyouts]);
+
+  const unlockSystem = useCallback(() => {
+    setLocked(false);
+    playSystemChime('click', settings.volume, settings.muted);
+  }, [settings.volume, settings.muted]);
+
+  const copyTextToClipboard = useCallback((text: string) => {
+    const clean = text.trim();
+    if (!clean) return;
+    navigator.clipboard?.writeText(text).catch(() => {});
+    setClipboardHistory((prev) => {
+      const filtered = prev.filter((item) => item.text !== text);
+      return [{ id: uid('clip'), text, createdAt: new Date().toISOString() }, ...filtered].slice(0, 20);
+    });
+  }, []);
+
+  const clearClipboardHistory = useCallback(() => setClipboardHistory([]), []);
 
   const createFileNode = useCallback(
     (
@@ -413,7 +506,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       if (patch.name !== undefined || patch.parentId !== undefined) {
         const nextParent = patch.parentId !== undefined ? patch.parentId : target.parentId;
         const nextName = patch.name !== undefined ? patch.name : target.name;
-        // Prevent moving a folder into itself or its descendant
         if (target.type === 'folder' && nextParent) {
           const subtree = collectSubtreeIds(files, target.id);
           if (subtree.has(nextParent)) {
@@ -438,7 +530,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
       const now = new Date().toISOString();
       setFiles((prev) => {
-        // Record undo only on structural changes (rename / move), not every keystroke
         if (patch.name !== undefined || patch.parentId !== undefined) {
           recordFsHistory(prev);
         }
@@ -573,9 +664,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       }
       if (imported > 0) {
         pushNotification(
-          settings.language === 'ar'
-            ? `تم استيراد ${imported} ملف`
-            : `Imported ${imported} file(s)`,
+          settings.language === 'ar' ? `تم استيراد ${imported} ملف` : `Imported ${imported} file(s)`,
           undefined,
           'success',
         );
@@ -588,21 +677,17 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   const addTask = useCallback((title: string, priority: TaskPriority, dueDate: string) => {
     const clean = title.trim();
     if (!clean) return;
-    setTasks((prev) => {
-      const next = [
-        {
-          id: uid('task'),
-          title: clean,
-          completed: false,
-          priority,
-          dueDate,
-          createdAt: new Date().toISOString(),
-        },
-        ...prev,
-      ];
-      eventBus.emit('tasks:changed', { count: next.length });
-      return next;
-    });
+    setTasks((prev) => [
+      {
+        id: uid('task'),
+        title: clean,
+        completed: false,
+        priority,
+        dueDate,
+        createdAt: new Date().toISOString(),
+      },
+      ...prev,
+    ]);
   }, []);
 
   const toggleTask = useCallback((id: string) => {
@@ -620,20 +705,10 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   const addEvent = useCallback((title: string, date: string, time: string, notes: string) => {
     const clean = title.trim();
     if (!clean || !date) return;
-    setEvents((prev) => {
-      const next = [
-        ...prev,
-        {
-          id: uid('event'),
-          title: clean,
-          date,
-          time: time || '09:00',
-          notes: notes.trim(),
-        },
-      ];
-      eventBus.emit('events:changed', { count: next.length });
-      return next;
-    });
+    setEvents((prev) => [
+      ...prev,
+      { id: uid('event'), title: clean, date, time: time || '09:00', notes: notes.trim() },
+    ]);
   }, []);
 
   const deleteEvent = useCallback((id: string) => {
@@ -654,6 +729,10 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       const def = APP_REGISTRY[appId];
       zCounterRef.current += 1;
       const z = zCounterRef.current;
+
+      if (payload?.fileId) {
+        setRecentFileIds((prev) => [payload.fileId!, ...prev.filter((id) => id !== payload.fileId)].slice(0, 10));
+      }
 
       setWindows((prev) => {
         const wsId = settings.activeWorkspaceId;
@@ -684,13 +763,13 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
         const isNarrow = vw < 768;
         const offset = (prev.filter((w) => w.workspaceId === wsId).length % 6) * 26;
         const width = Math.min(def.defaultWidth, Math.max(def.minWidth, vw - 48));
-        const height = Math.min(def.defaultHeight, Math.max(def.minHeight, vh - 140));
+        const height = Math.min(def.defaultHeight, Math.max(def.minHeight, vh - 88));
         const x = isNarrow
           ? 0
-          : Math.max(16, Math.min(vw - width - 16, Math.round((vw - width) / 2) + offset - 32));
+          : Math.max(12, Math.min(vw - width - 12, Math.round((vw - width) / 2) + offset - 32));
         const y = isNarrow
           ? 0
-          : Math.max(46, Math.min(vh - height - 92, Math.round((vh - height) / 2) + offset - 28));
+          : Math.max(14, Math.min(vh - height - 64, Math.round((vh - height - 48) / 2) + offset - 28));
         const newId = uid(`win-${appId}`);
         const durationMs = performance.now() - started;
         perfMonitor.recordAppOpen(appId, durationMs);
@@ -724,8 +803,8 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       if (node.type === 'folder') {
         openApp('files', { initialFolderId: node.id });
       } else {
-        const targetApp = resolveAppForFile(node.name);
-        openApp(targetApp, { fileId: node.id });
+        setRecentFileIds((prev) => [node.id, ...prev.filter((id) => id !== node.id)].slice(0, 10));
+        openApp(resolveAppForFile(node.name), { fileId: node.id });
       }
     },
     [openApp],
@@ -734,9 +813,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   const closeWindow = useCallback((id: string) => {
     setWindows((prev) => {
       const target = prev.find((w) => w.id === id);
-      if (target) {
-        eventBus.emit('window:closed', { windowId: id, appId: target.appId });
-      }
+      if (target) eventBus.emit('window:closed', { windowId: id, appId: target.appId });
       return prev.filter((w) => w.id !== id);
     });
   }, []);
@@ -775,14 +852,38 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   );
 
   const moveWindowToWorkspace = useCallback((id: string, workspaceId: string) => {
-    setWindows((prev) =>
-      prev.map((w) => (w.id === id ? { ...w, workspaceId } : w)),
-    );
+    setWindows((prev) => prev.map((w) => (w.id === id ? { ...w, workspaceId } : w)));
   }, []);
 
   const switchWorkspace = useCallback((workspaceId: string) => {
     setSettings((prev) => ({ ...prev, activeWorkspaceId: workspaceId }));
     eventBus.emit('workspace:switched', { workspaceId });
+  }, []);
+
+  const addWorkspace = useCallback(() => {
+    setSettings((prev) => {
+      if (prev.workspaces.length >= 6) return prev;
+      const num = prev.workspaces.length + 1;
+      const ws: WorkspaceDefinition = {
+        id: `ws-${Date.now().toString(36)}`,
+        nameAr: `سطح مكتب ${num}`,
+        nameEn: `Desktop ${num}`,
+        nameFr: `Bureau ${num}`,
+      };
+      return { ...prev, workspaces: [...prev.workspaces, ws], activeWorkspaceId: ws.id };
+    });
+  }, []);
+
+  const removeWorkspace = useCallback((workspaceId: string) => {
+    setSettings((prev) => {
+      if (prev.workspaces.length <= 1) return prev;
+      const remaining = prev.workspaces.filter((w) => w.id !== workspaceId);
+      const nextActive = prev.activeWorkspaceId === workspaceId ? remaining[0].id : prev.activeWorkspaceId;
+      setWindows((wins) =>
+        wins.map((w) => (w.workspaceId === workspaceId ? { ...w, workspaceId: nextActive } : w)),
+      );
+      return { ...prev, workspaces: remaining, activeWorkspaceId: nextActive };
+    });
   }, []);
 
   const tileCurrentWorkspace = useCallback(() => {
@@ -828,19 +929,44 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   // Global Shortcut Manager
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (locked) {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          unlockSystem();
+        }
+        return;
+      }
+
       const sc = settings.shortcuts ?? DEFAULT_SHORTCUTS;
       const tag = (e.target as HTMLElement)?.tagName;
-      const isEditingText = tag === 'INPUT' || tag === 'TEXTAREA' || (e.target as HTMLElement)?.isContentEditable;
+      const isEditingText =
+        tag === 'INPUT' || tag === 'TEXTAREA' || (e.target as HTMLElement)?.isContentEditable;
 
       if (matchShortcut(e, sc.launcher)) {
         e.preventDefault();
-        setLauncherOpen((p) => !p);
+        closeAllFlyouts();
+        setLauncherOpen(true);
+        return;
+      }
+      if (matchShortcut(e, sc.runDialog)) {
+        e.preventDefault();
+        closeAllFlyouts();
+        setRunDialogOpen(true);
+        return;
+      }
+      if (matchShortcut(e, sc.clipboardHistory)) {
+        e.preventDefault();
+        closeAllFlyouts();
+        setClipboardOpen(true);
+        return;
+      }
+      if (matchShortcut(e, sc.lockScreen)) {
+        e.preventDefault();
+        lockSystem();
         return;
       }
       if (e.key === 'Escape') {
-        setLauncherOpen(false);
-        setNotificationCenterOpen(false);
-        setSwitcherOpen(false);
+        closeAllFlyouts();
         return;
       }
       if (matchShortcut(e, sc.tileWindows)) {
@@ -855,22 +981,23 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       }
       if (e.altKey && e.key === 'Tab' && visibleWindows.length > 0) {
         e.preventDefault();
+        closeAllFlyouts();
         setSwitcherOpen(true);
         return;
       }
-      if (matchShortcut(e, sc.workspace1)) {
+      if (matchShortcut(e, sc.workspace1) && settings.workspaces[0]) {
         e.preventDefault();
-        switchWorkspace('ws-1');
+        switchWorkspace(settings.workspaces[0].id);
         return;
       }
-      if (matchShortcut(e, sc.workspace2)) {
+      if (matchShortcut(e, sc.workspace2) && settings.workspaces[1]) {
         e.preventDefault();
-        switchWorkspace('ws-2');
+        switchWorkspace(settings.workspaces[1].id);
         return;
       }
-      if (matchShortcut(e, sc.workspace3)) {
+      if (matchShortcut(e, sc.workspace3) && settings.workspaces[2]) {
         e.preventDefault();
-        switchWorkspace('ws-3');
+        switchWorkspace(settings.workspaces[2].id);
         return;
       }
       if (!isEditingText && matchShortcut(e, sc.undo)) {
@@ -898,8 +1025,13 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    locked,
+    unlockSystem,
+    lockSystem,
+    closeAllFlyouts,
     settings.shortcuts,
     settings.language,
+    settings.workspaces,
     activeWindowId,
     visibleWindows.length,
     tileCurrentWorkspace,
@@ -914,10 +1046,8 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
   }, []);
 
-  const clearNotifications = useCallback(() => {
-    setNotifications([]);
-  }, []);
-
+  const clearNotifications = useCallback(() => setNotifications([]), []);
+  const clearKernelLogs = useCallback(() => setKernelLogs([]), []);
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
@@ -946,6 +1076,8 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
         windows,
         plugins,
         notifications: notifications.slice(0, 20),
+        recentFileIds,
+        clipboardHistory,
       };
       const snapLabel =
         label ||
@@ -960,7 +1092,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
         'success',
       );
     },
-    [settings, files, tasks, events, windows, plugins, notifications, pushNotification],
+    [settings, files, tasks, events, windows, plugins, notifications, recentFileIds, clipboardHistory, pushNotification],
   );
 
   const restoreSnapshotById = useCallback(
@@ -1001,9 +1133,11 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       windows,
       plugins,
       notifications: notifications.slice(0, 20),
+      recentFileIds,
+      clipboardHistory,
     };
     return JSON.stringify(payload, null, 2);
-  }, [settings, files, tasks, events, windows, plugins, notifications]);
+  }, [settings, files, tasks, events, windows, plugins, notifications, recentFileIds, clipboardHistory]);
 
   const importWorkspaceJson = useCallback(
     async (jsonText: string): Promise<boolean> => {
@@ -1021,6 +1155,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
         if (Array.isArray(d.tasks)) setTasks(d.tasks);
         if (Array.isArray(d.events)) setEvents(d.events);
         if (Array.isArray(d.plugins)) setPlugins(d.plugins);
+        if (Array.isArray(d.recentFileIds)) setRecentFileIds(d.recentFileIds);
         pushNotification(
           settings.language === 'ar' ? 'تم استيراد النسخة الاحتياطية بنجاح' : 'Backup imported successfully',
           undefined,
@@ -1050,6 +1185,8 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     setEvents(INITIAL_EVENTS);
     setPlugins(DEFAULT_PLUGINS);
     setNotifications([]);
+    setClipboardHistory([]);
+    setKernelLogs([]);
     setSnapshots([]);
     setWindows(createInitialWindows());
   }, []);
@@ -1063,7 +1200,11 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       storageEngine,
       settings,
       updateSettings,
+      locked,
+      lockSystem,
+      unlockSystem,
       files,
+      recentFileIds,
       createFileNode,
       updateFileNode,
       duplicateFileNode,
@@ -1100,10 +1241,30 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       applyWindowRect,
       moveWindowToWorkspace,
       switchWorkspace,
+      addWorkspace,
+      removeWorkspace,
       tileCurrentWorkspace,
       safeResetLayout,
+      closeAllFlyouts,
+      startOpen,
+      setStartOpen,
+      quickSettingsOpen,
+      setQuickSettingsOpen,
+      calendarFlyoutOpen,
+      setCalendarFlyoutOpen,
+      taskViewOpen,
+      setTaskViewOpen,
+      widgetsOpen,
+      setWidgetsOpen,
       launcherOpen,
       setLauncherOpen,
+      runDialogOpen,
+      setRunDialogOpen,
+      clipboardOpen,
+      setClipboardOpen,
+      clipboardHistory,
+      copyTextToClipboard,
+      clearClipboardHistory,
       notifications,
       toasts,
       notificationCenterOpen,
@@ -1114,6 +1275,8 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       dismissToast,
       switcherOpen,
       setSwitcherOpen,
+      kernelLogs,
+      clearKernelLogs,
       plugins,
       addPlugin,
       togglePlugin,
@@ -1130,7 +1293,11 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       storageEngine,
       settings,
       updateSettings,
+      locked,
+      lockSystem,
+      unlockSystem,
       files,
+      recentFileIds,
       createFileNode,
       updateFileNode,
       duplicateFileNode,
@@ -1167,9 +1334,22 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       applyWindowRect,
       moveWindowToWorkspace,
       switchWorkspace,
+      addWorkspace,
+      removeWorkspace,
       tileCurrentWorkspace,
       safeResetLayout,
+      closeAllFlyouts,
+      startOpen,
+      quickSettingsOpen,
+      calendarFlyoutOpen,
+      taskViewOpen,
+      widgetsOpen,
       launcherOpen,
+      runDialogOpen,
+      clipboardOpen,
+      clipboardHistory,
+      copyTextToClipboard,
+      clearClipboardHistory,
       notifications,
       toasts,
       notificationCenterOpen,
@@ -1178,6 +1358,8 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       clearNotifications,
       dismissToast,
       switcherOpen,
+      kernelLogs,
+      clearKernelLogs,
       plugins,
       addPlugin,
       togglePlugin,

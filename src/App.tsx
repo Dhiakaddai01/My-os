@@ -5,9 +5,12 @@ import {
   FolderPlus,
   Image,
   LayoutGrid,
+  Lock,
   Moon,
+  Play,
   Sun,
   Terminal,
+  X,
 } from 'lucide-react';
 import { AppId, SnapZone, WindowState } from './types';
 import { OSProvider, useOS } from './context/OSContext';
@@ -15,13 +18,18 @@ import { APP_REGISTRY } from './engine/appRegistry';
 import { getSnapRect } from './engine/snapping';
 import { useStrings } from './i18n';
 import { WALLPAPERS } from './data/wallpapers';
-import { TopBar } from './components/TopBar';
-import { Dock } from './components/Dock';
+import { Taskbar } from './components/Taskbar';
+import { StartMenu } from './components/StartMenu';
+import { QuickSettings } from './components/QuickSettings';
+import { CalendarFlyout } from './components/CalendarFlyout';
+import { TaskView } from './components/TaskView';
+import { WidgetsBoard } from './components/WidgetsBoard';
+import { LockScreen } from './components/LockScreen';
+import { RunDialog } from './components/RunDialog';
+import { ClipboardOverlay } from './components/ClipboardOverlay';
 import { DesktopIcons } from './components/DesktopIcons';
-import { DesktopWidgets } from './components/DesktopWidgets';
 import { WindowFrame } from './components/WindowFrame';
 import { CommandLauncher } from './components/CommandLauncher';
-import { NotificationCenter } from './components/NotificationCenter';
 import { WindowSwitcher } from './components/WindowSwitcher';
 
 const LazyWindowContent: React.FC<{ win: WindowState }> = ({ win }) => {
@@ -54,6 +62,10 @@ const DesktopShell: React.FC = () => {
     createFileNode,
     importExternalFiles,
     tileCurrentWorkspace,
+    lockSystem,
+    setRunDialogOpen,
+    toasts,
+    dismissToast,
     files,
   } = useOS();
   const s = useStrings(settings.language);
@@ -67,10 +79,10 @@ const DesktopShell: React.FC = () => {
 
   const handleDesktopContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
     e.preventDefault();
-    const menuW = 210;
-    const menuH = 260;
+    const menuW = 220;
+    const menuH = 310;
     const x = Math.min(e.clientX, window.innerWidth - menuW - 8);
-    const y = Math.min(e.clientY, window.innerHeight - menuH - 8);
+    const y = Math.min(e.clientY, window.innerHeight - menuH - 54);
     setContextMenu({ x, y });
   };
 
@@ -105,6 +117,7 @@ const DesktopShell: React.FC = () => {
   return (
     <div
       className="relative w-screen h-screen overflow-hidden"
+      style={{ filter: `brightness(${settings.brightness || 100}%)` }}
       onClick={() => setContextMenu(null)}
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes('Files')) {
@@ -144,17 +157,13 @@ const DesktopShell: React.FC = () => {
           className="absolute inset-0 pointer-events-none"
           style={{
             background:
-              'linear-gradient(180deg, rgba(15,23,42,0.22) 0%, rgba(15,23,42,0.04) 25%, rgba(15,23,42,0.06) 75%, rgba(15,23,42,0.34) 100%)',
+              'linear-gradient(180deg, rgba(15,23,42,0.08) 0%, rgba(15,23,42,0.02) 45%, rgba(15,23,42,0.28) 100%)',
           }}
         />
       </div>
 
-      {/* Top Menu Bar */}
-      <TopBar />
-
-      {/* Desktop Icons & Optional Widgets */}
+      {/* Desktop Icons */}
       <DesktopIcons />
-      <DesktopWidgets />
 
       {/* Live Snap Edge Preview Overlay */}
       {snapRect && (
@@ -169,7 +178,7 @@ const DesktopShell: React.FC = () => {
         />
       )}
 
-      {/* Open Windows (Current Workspace Only) */}
+      {/* Open Windows (Current Virtual Desktop Only) */}
       <main className="relative z-20 pointer-events-none w-full h-full">
         {visibleWindows.map((win) => (
           <div key={win.id} className="pointer-events-auto">
@@ -184,8 +193,41 @@ const DesktopShell: React.FC = () => {
         ))}
       </main>
 
-      {/* Bottom Dock */}
-      <Dock />
+      {/* Windows 11 Taskbar & Flyouts */}
+      <Taskbar />
+      <StartMenu />
+      <QuickSettings />
+      <CalendarFlyout />
+      <WidgetsBoard />
+      <TaskView />
+
+      {/* Floating Toasts */}
+      {toasts.length > 0 && (
+        <div className="fixed bottom-16 end-3 z-[85] flex flex-col gap-2 w-72 max-w-[calc(100vw-24px)] pointer-events-none">
+          {toasts.map((toast) => (
+            <div
+              key={toast.id}
+              className="pointer-events-auto rounded-xl win-mica border border-slate-900/12 dark:border-white/12 shadow-xl px-3.5 py-2.5 flex items-start justify-between gap-2 text-xs text-slate-900 dark:text-slate-100"
+            >
+              <div className="min-w-0">
+                <div className="font-semibold truncate">{toast.title}</div>
+                {toast.body && (
+                  <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5 truncate">
+                    {toast.body}
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => dismissToast(toast.id)}
+                className="p-0.5 rounded hover:bg-slate-900/10 dark:hover:bg-white/10 cursor-pointer shrink-0"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Desktop External File Drop Overlay */}
       {desktopDragging && (
@@ -201,12 +243,12 @@ const DesktopShell: React.FC = () => {
         <div
           style={{ top: contextMenu.y, left: contextMenu.x }}
           onClick={(e) => e.stopPropagation()}
-          className="fixed z-[90] w-52 py-1.5 rounded-xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200 dark:border-slate-700 shadow-2xl text-xs text-slate-800 dark:text-slate-100 select-none"
+          className="fixed z-[90] w-52 py-1.5 rounded-xl win-mica border border-slate-900/12 dark:border-white/12 shadow-2xl text-xs text-slate-800 dark:text-slate-100 select-none"
         >
           <button
             type="button"
             onClick={quickNewNote}
-            className="w-full px-3 py-2 flex items-center gap-2.5 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer text-start"
+            className="w-full px-3 py-2 flex items-center gap-2.5 hover:bg-slate-900/8 dark:hover:bg-white/10 cursor-pointer text-start"
           >
             <FilePlus className="w-3.5 h-3.5 text-slate-500" />
             <span>{s.newNote}</span>
@@ -214,7 +256,7 @@ const DesktopShell: React.FC = () => {
           <button
             type="button"
             onClick={quickNewFolder}
-            className="w-full px-3 py-2 flex items-center gap-2.5 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer text-start"
+            className="w-full px-3 py-2 flex items-center gap-2.5 hover:bg-slate-900/8 dark:hover:bg-white/10 cursor-pointer text-start"
           >
             <FolderPlus className="w-3.5 h-3.5 text-slate-500" />
             <span>{s.newFolder}</span>
@@ -225,24 +267,35 @@ const DesktopShell: React.FC = () => {
               tileCurrentWorkspace();
               setContextMenu(null);
             }}
-            className="w-full px-3 py-2 flex items-center gap-2.5 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer text-start"
+            className="w-full px-3 py-2 flex items-center gap-2.5 hover:bg-slate-900/8 dark:hover:bg-white/10 cursor-pointer text-start"
           >
             <LayoutGrid className="w-3.5 h-3.5 text-slate-500" />
             <span>{s.tileWindows}</span>
           </button>
-          <div className="my-1 border-t border-slate-200 dark:border-slate-800" />
+          <div className="my-1 border-t border-slate-900/10 dark:border-white/10" />
           <button
             type="button"
             onClick={() => quickLaunch('terminal')}
-            className="w-full px-3 py-2 flex items-center gap-2.5 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer text-start"
+            className="w-full px-3 py-2 flex items-center gap-2.5 hover:bg-slate-900/8 dark:hover:bg-white/10 cursor-pointer text-start"
           >
             <Terminal className="w-3.5 h-3.5 text-slate-500" />
             <span>{s.openTerminal}</span>
           </button>
           <button
             type="button"
+            onClick={() => {
+              setContextMenu(null);
+              setRunDialogOpen(true);
+            }}
+            className="w-full px-3 py-2 flex items-center gap-2.5 hover:bg-slate-900/8 dark:hover:bg-white/10 cursor-pointer text-start"
+          >
+            <Play className="w-3.5 h-3.5 text-slate-500" />
+            <span>{s.runTitle}</span>
+          </button>
+          <button
+            type="button"
             onClick={() => quickLaunch('taskmanager')}
-            className="w-full px-3 py-2 flex items-center gap-2.5 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer text-start"
+            className="w-full px-3 py-2 flex items-center gap-2.5 hover:bg-slate-900/8 dark:hover:bg-white/10 cursor-pointer text-start"
           >
             <Activity className="w-3.5 h-3.5 text-slate-500" />
             <span>{s.taskManagerTitle}</span>
@@ -250,7 +303,7 @@ const DesktopShell: React.FC = () => {
           <button
             type="button"
             onClick={() => quickLaunch('settings')}
-            className="w-full px-3 py-2 flex items-center gap-2.5 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer text-start"
+            className="w-full px-3 py-2 flex items-center gap-2.5 hover:bg-slate-900/8 dark:hover:bg-white/10 cursor-pointer text-start"
           >
             <Image className="w-3.5 h-3.5 text-slate-500" />
             <span>{s.changeWallpaper}</span>
@@ -261,7 +314,7 @@ const DesktopShell: React.FC = () => {
               updateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' });
               setContextMenu(null);
             }}
-            className="w-full px-3 py-2 flex items-center gap-2.5 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer text-start"
+            className="w-full px-3 py-2 flex items-center gap-2.5 hover:bg-slate-900/8 dark:hover:bg-white/10 cursor-pointer text-start"
           >
             {settings.theme === 'dark' ? (
               <Sun className="w-3.5 h-3.5 text-slate-500" />
@@ -270,13 +323,36 @@ const DesktopShell: React.FC = () => {
             )}
             <span>{s.toggleTheme}</span>
           </button>
+          <div className="my-1 border-t border-slate-900/10 dark:border-white/10" />
+          <button
+            type="button"
+            onClick={() => {
+              setContextMenu(null);
+              lockSystem();
+            }}
+            className="w-full px-3 py-2 flex items-center gap-2.5 hover:bg-slate-900/8 dark:hover:bg-white/10 cursor-pointer text-start"
+          >
+            <Lock className="w-3.5 h-3.5 text-slate-500" />
+            <span>{s.lock}</span>
+          </button>
         </div>
       )}
 
-      {/* Overlays */}
-      <NotificationCenter />
+      {/* System Overlays */}
       <WindowSwitcher />
       <CommandLauncher />
+      <RunDialog />
+      <ClipboardOverlay />
+      <LockScreen />
+
+      {/* Real Night Light Screen Filter */}
+      {settings.nightLight && (
+        <div
+          aria-hidden="true"
+          className="fixed inset-0 z-[250] pointer-events-none"
+          style={{ backgroundColor: 'rgba(255, 147, 41, 0.14)' }}
+        />
+      )}
     </div>
   );
 };

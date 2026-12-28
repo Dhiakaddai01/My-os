@@ -1,5 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarDays, CheckSquare, FileText, Globe, LayoutGrid, Moon, Search, Sun } from 'lucide-react';
+import {
+  CalendarDays,
+  CheckSquare,
+  Clipboard,
+  FileText,
+  Globe,
+  LayoutGrid,
+  Lock,
+  Moon,
+  Search,
+  Sun,
+  Terminal,
+} from 'lucide-react';
 import { useOS } from '../context/OSContext';
 import { ALL_APP_IDS, getAppLabel } from '../engine/appRegistry';
 import { SearchHit, searchWorkspaceAsync } from '../engine/searchEngine';
@@ -15,8 +27,11 @@ export const CommandLauncher: React.FC = () => {
     events,
     openApp,
     tileCurrentWorkspace,
+    lockSystem,
     launcherOpen,
     setLauncherOpen,
+    setRunDialogOpen,
+    setClipboardOpen,
   } = useOS();
   const s = useStrings(settings.language);
   const [query, setQuery] = useState('');
@@ -49,7 +64,8 @@ export const CommandLauncher: React.FC = () => {
     return ALL_APP_IDS.filter((id) => {
       const ar = getAppLabel(id, 'ar').toLowerCase();
       const en = getAppLabel(id, 'en').toLowerCase();
-      return ar.includes(q) || en.includes(q) || id.includes(q);
+      const fr = getAppLabel(id, 'fr').toLowerCase();
+      return ar.includes(q) || en.includes(q) || fr.includes(q) || id.includes(q);
     });
   }, [q]);
 
@@ -229,7 +245,42 @@ export const CommandLauncher: React.FC = () => {
               <button
                 type="button"
                 onClick={() => {
-                  updateSettings({ language: settings.language === 'ar' ? 'en' : 'ar' });
+                  setLauncherOpen(false);
+                  setRunDialogOpen(true);
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-start hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <Terminal className="w-4 h-4 text-slate-400 shrink-0" />
+                <span className="text-sm">{s.runTitle}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setLauncherOpen(false);
+                  setClipboardOpen(true);
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-start hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <Clipboard className="w-4 h-4 text-slate-400 shrink-0" />
+                <span className="text-sm">{s.clipboardTitle}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setLauncherOpen(false);
+                  lockSystem();
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-start hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <Lock className="w-4 h-4 text-slate-400 shrink-0" />
+                <span className="text-sm">{s.lock}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const order: Array<'ar' | 'en' | 'fr'> = ['ar', 'en', 'fr'];
+                  const next = order[(order.indexOf(settings.language) + 1) % order.length];
+                  updateSettings({ language: next });
                   setLauncherOpen(false);
                 }}
                 className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-start hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"

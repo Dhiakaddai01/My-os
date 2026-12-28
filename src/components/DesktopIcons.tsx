@@ -12,7 +12,7 @@ export const DesktopIcons: React.FC = () => {
   const desktopApps: AppId[] = ALL_APP_IDS.filter((id) => APP_REGISTRY[id].showOnDesktop);
 
   return (
-    <div className="fixed top-14 start-4 z-10 grid grid-flow-col grid-rows-4 gap-3 sm:grid-flow-row sm:grid-cols-1 sm:gap-2 select-none">
+    <div className="fixed top-4 start-3 z-10 grid grid-flow-col grid-rows-5 gap-2 sm:grid-rows-6 sm:gap-2 select-none">
       {desktopApps.map((appId) => {
         const label = getAppLabel(appId, settings.language);
         return (
@@ -26,10 +26,10 @@ export const DesktopIcons: React.FC = () => {
                 openApp(appId);
               }
             }}
-            className="w-[76px] py-2 px-1 rounded-xl flex flex-col items-center gap-1.5 hover:bg-white/15 focus-visible:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 transition-colors cursor-pointer"
+            className="w-[82px] py-2 px-1.5 rounded-lg flex flex-col items-center gap-1.5 hover:bg-white/15 focus-visible:bg-white/22 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/60 transition-colors cursor-pointer"
           >
             <AppIcon appId={appId} size="lg" />
-            <span className="text-[11px] font-medium text-white leading-tight text-center drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)] line-clamp-2">
+            <span className="text-[11px] font-medium text-white leading-tight text-center drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)] line-clamp-2">
               {label}
             </span>
           </button>

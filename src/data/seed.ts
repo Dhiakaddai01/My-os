@@ -1,4 +1,4 @@
-import { CalendarEvent, FileNode, OSSettings, TaskItem } from '../types';
+import { CalendarEvent, FileNode, OSSettings, ShortcutMap, TaskItem, WorkspaceDefinition } from '../types';
 
 function todayIso(offsetDays = 0): string {
   const d = new Date();
@@ -11,21 +11,24 @@ function todayIso(offsetDays = 0): string {
 
 const nowIso = new Date().toISOString();
 
-export const DEFAULT_SHORTCUTS = {
+export const DEFAULT_SHORTCUTS: ShortcutMap = {
   launcher: 'Ctrl+k',
   tileWindows: 'Alt+t',
   closeWindow: 'Alt+w',
   undo: 'Ctrl+z',
   redo: 'Ctrl+y',
+  runDialog: 'Alt+r',
+  clipboardHistory: 'Ctrl+Shift+v',
+  lockScreen: 'Alt+l',
   workspace1: 'Ctrl+1',
   workspace2: 'Ctrl+2',
   workspace3: 'Ctrl+3',
 };
 
-export const DEFAULT_WORKSPACES = [
-  { id: 'ws-1', nameAr: 'العمل', nameEn: 'Work' },
-  { id: 'ws-2', nameAr: 'الدراسة', nameEn: 'Study' },
-  { id: 'ws-3', nameAr: 'شخصي', nameEn: 'Personal' },
+export const DEFAULT_WORKSPACES: WorkspaceDefinition[] = [
+  { id: 'ws-1', nameAr: 'العمل', nameEn: 'Work', nameFr: 'Travail' },
+  { id: 'ws-2', nameAr: 'الدراسة', nameEn: 'Study', nameFr: 'Études' },
+  { id: 'ws-3', nameAr: 'شخصي', nameEn: 'Personal', nameFr: 'Personnel' },
 ];
 
 export const DEFAULT_SETTINGS: OSSettings = {
@@ -34,7 +37,17 @@ export const DEFAULT_SETTINGS: OSSettings = {
   accent: 'blue',
   wallpaperId: 'midnight-slate',
   showDesktopIcons: true,
-  showWidgets: true,
+  showWidgets: false,
+  taskbarAlign: 'center',
+  brightness: 100,
+  nightLight: false,
+  volume: 70,
+  muted: false,
+  dnd: false,
+  fontScale: 100,
+  highContrast: false,
+  reducedMotion: false,
+  quickNote: '',
   userName: 'ضياء',
   shortcuts: DEFAULT_SHORTCUTS,
   workspaces: DEFAULT_WORKSPACES,
@@ -73,15 +86,17 @@ export const INITIAL_FILES: FileNode[] = [
     parentId: null,
     content: `مرحباً بك في My-os
 
-تمت ترقية المحرك لدعم جميع الميزات المتقدمة:
-• تخزين IndexedDB مع نسخ احتياطية ذرّية ولقطات استعادة (Snapshots)
-• مساحات عمل متعددة (العمل / الدراسة / شخصي) عبر الشريط العلوي أو Ctrl+1/2/3
-• التصاق وتبليط النوافذ (اسحب النافذة للحافة أو اضغط Alt+T)
-• سلة مهملات مع استعادة وتراجع/إعادة (Ctrl+Z / Ctrl+Y)
-• سحب وإفلات ملفات من جهازك مباشرة إلى سطح المكتب أو مدير الملفات
-• تعدد نسخ التطبيقات (يمكن فتح أكثر من نافذة للملاحظات أو الملفات أو الطرفية)
-• طرفية متقدمة تدعم الأنابيب (|) والسكريبتات (run startup.sh) والأوامر المخصصة
-• مدير النظام لمتابعة النوافذ النشطة واستهلاك التخزين الحقيقي وزمن الفتح`,
+نظام تشغيل شخصي متكامل بواجهة مستوحاة من ويندوز 11 يعمل بالكامل داخل المتصفح.
+
+أبرز الميزات والاختصارات:
+• قائمة ابدأ (Start) للوصول السريع للتطبيقات والملفات الأخيرة وخيارات الطاقة
+• شريط مهام متمركز مع زر البحث، عرض المهام، لوحة الأدوات، ومركز الإعدادات السريعة
+• قف بمؤشر الفأرة فوق زر التكبير في أي نافذة لاختيار تخطيط المحاذاة (Snap Layouts)
+• Ctrl+K للبحث العميق · Alt+T لتبليط النوافذ · Alt+Tab للتبديل · Alt+R للتشغيل · Alt+L لقفل الشاشة
+• Ctrl+Shift+V لفتح سجل الحافظة · Ctrl+1/2/3 للتبديل بين أسطح المكتب
+• تطبيقات مدمجة: مستكشف الملفات، المفكرة متعددة التبويبات، الرسام، الساعة والمؤقت، المهام، التقويم، الطرفية، الحاسبة، مدير النظام، والإعدادات
+
+يدعم النظام اللغات العربية (RTL) والإنجليزية (LTR) والفرنسية (LTR) مع حفظ تلقائي في IndexedDB.`,
     createdAt: nowIso,
     updatedAt: nowIso,
   },
@@ -94,8 +109,8 @@ export const INITIAL_FILES: FileNode[] = [
 
 1. مراجعة هيكل مشروع My-os وتنظيم المجلدات.
 2. تدوين أهم الملاحظات والأفكار للمرحلة القادمة.
-3. إكمال المهام ذات الأولوية العالية قبل نهاية الأسبوع.
-4. حفظ لقطة استعادة بعد تنظيم الملفات.`,
+3. تجربة تطبيق الرسام والمؤقت في الساعة.
+4. حفظ لقطة استعادة من الإعدادات بعد تنظيم الملفات.`,
     createdAt: nowIso,
     updatedAt: nowIso,
   },
@@ -126,23 +141,24 @@ pwd                  Print current directory path
 mkdir <name>         Create a new folder
 touch <name>         Create an empty text file
 cat <file>           Read file contents (supports pipes: cat file | grep word)
-grep <pattern>       Filter piped text or file content
+grep <pattern>       Filter piped text
 head [n] / tail [n]  First or last n lines
 sort / wc            Sort lines or count lines/words/bytes
 echo text > file     Write text into a file
 cp <src> <dest>      Duplicate a file
 mv <src> <dest>      Move or rename a file/folder
-rm <name>            Move item to Trash
-restore <name>       Restore item from Trash
-trash                List items in Trash
+rm <name>            Move item to Recycle Bin
+restore <name>       Restore item from Recycle Bin
+trash                List items in Recycle Bin
 undo / redo          Undo or redo last file operation
 run <script.sh>      Execute a command script from VFS
-workspace <1|2|3>    Switch virtual workspace
+workspace <1|2|3>    Switch virtual desktop
 tile                 Tile all visible windows
-notify <message>     Push a system notification
-open <app>           Launch an app (or plugin command)
-theme dark|light     Switch system appearance
-lang ar|en           Switch system language
+notify <message>     Push a notification
+open <app>           Launch any app (paint, clock, files, notes, tasks, calendar, calculator, taskmanager, settings)
+theme dark|light     Switch appearance
+lang ar|en|fr        Switch language
+lock                 Lock screen
 clear                Clear terminal output`,
     createdAt: nowIso,
     updatedAt: nowIso,
@@ -173,7 +189,7 @@ export const INITIAL_TASKS: TaskItem[] = [
   },
   {
     id: 'task-2',
-    title: 'تنظيم مجلد المشاريع داخل مدير الملفات',
+    title: 'تنظيم مجلد المشاريع داخل مستكشف الملفات',
     completed: false,
     priority: 'medium',
     dueDate: todayIso(1),
@@ -181,7 +197,7 @@ export const INITIAL_TASKS: TaskItem[] = [
   },
   {
     id: 'task-3',
-    title: 'تجربة سكريبت startup.sh داخل الطرفية',
+    title: 'تجربة تخطيطات المحاذاة (Snap Layouts) في النوافذ',
     completed: false,
     priority: 'low',
     dueDate: todayIso(0),

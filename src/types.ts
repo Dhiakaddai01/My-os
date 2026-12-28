@@ -5,14 +5,25 @@ export type AppId =
   | 'terminal'
   | 'calendar'
   | 'calculator'
-  | 'settings'
-  | 'taskmanager';
+  | 'paint'
+  | 'clock'
+  | 'taskmanager'
+  | 'settings';
 
-export type Language = 'ar' | 'en';
+export type Language = 'ar' | 'en' | 'fr';
 export type ThemeMode = 'light' | 'dark';
-export type AccentColor = 'blue' | 'emerald' | 'slate' | 'amber';
+export type AccentColor = 'blue' | 'emerald' | 'slate' | 'amber' | 'rose' | 'indigo';
 export type TaskPriority = 'high' | 'medium' | 'low';
-export type AppCapability = 'fs:read' | 'fs:write' | 'tasks' | 'calendar' | 'settings' | 'windows' | 'notifications';
+export type TaskbarAlign = 'center' | 'start';
+export type AppCapability =
+  | 'fs:read'
+  | 'fs:write'
+  | 'tasks'
+  | 'calendar'
+  | 'settings'
+  | 'windows'
+  | 'notifications'
+  | 'audio';
 
 export interface FileNode {
   id: string;
@@ -47,6 +58,7 @@ export interface WorkspaceDefinition {
   id: string;
   nameAr: string;
   nameEn: string;
+  nameFr?: string;
 }
 
 export interface ShortcutMap {
@@ -55,6 +67,9 @@ export interface ShortcutMap {
   closeWindow: string;
   undo: string;
   redo: string;
+  runDialog: string;
+  clipboardHistory: string;
+  lockScreen: string;
   workspace1: string;
   workspace2: string;
   workspace3: string;
@@ -65,7 +80,7 @@ export interface OSPlugin {
   command: string;
   title: string;
   description: string;
-  script: string; // multi-line terminal commands
+  script: string;
   enabled: boolean;
 }
 
@@ -76,6 +91,16 @@ export interface OSSettings {
   wallpaperId: string;
   showDesktopIcons: boolean;
   showWidgets: boolean;
+  taskbarAlign: TaskbarAlign;
+  brightness: number; // 45..110
+  nightLight: boolean;
+  volume: number; // 0..100
+  muted: boolean;
+  dnd: boolean; // Do Not Disturb
+  fontScale: number; // 90 | 100 | 112
+  highContrast: boolean;
+  reducedMotion: boolean;
+  quickNote: string;
   userName: string;
   shortcuts: ShortcutMap;
   workspaces: WorkspaceDefinition[];
@@ -112,10 +137,25 @@ export interface NotificationItem {
   read: boolean;
 }
 
+export interface KernelLogEntry {
+  id: string;
+  level: 'info' | 'warning' | 'error';
+  source: string;
+  message: string;
+  createdAt: string;
+}
+
+export interface ClipboardItem {
+  id: string;
+  text: string;
+  createdAt: string;
+}
+
 export interface WallpaperOption {
   id: string;
   nameAr: string;
   nameEn: string;
+  nameFr: string;
   src: string;
   fallbackGradient: string;
   recommendedTheme: ThemeMode;
@@ -138,6 +178,8 @@ export interface PersistedWorkspaceV2 {
   windows: WindowState[];
   plugins: OSPlugin[];
   notifications: NotificationItem[];
+  recentFileIds?: string[];
+  clipboardHistory?: ClipboardItem[];
 }
 
 export type SnapZone =
@@ -148,4 +190,9 @@ export type SnapZone =
   | 'top-left'
   | 'top-right'
   | 'bottom-left'
-  | 'bottom-right';
+  | 'bottom-right'
+  | 'left-wide'
+  | 'right-narrow'
+  | 'col-1'
+  | 'col-2'
+  | 'col-3';
