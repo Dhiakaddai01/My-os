@@ -1,19 +1,19 @@
 import React from 'react';
 import { AppId } from '../types';
 import { useOS } from '../context/OSContext';
-import { getAppLabel } from '../i18n';
+import { ALL_APP_IDS, APP_REGISTRY, getAppLabel } from '../engine/appRegistry';
 import { AppIcon } from './AppIcon';
-
-const DESKTOP_APPS: AppId[] = ['files', 'notes', 'tasks', 'calendar', 'terminal', 'settings'];
 
 export const DesktopIcons: React.FC = () => {
   const { settings, openApp } = useOS();
 
   if (!settings.showDesktopIcons) return null;
 
+  const desktopApps: AppId[] = ALL_APP_IDS.filter((id) => APP_REGISTRY[id].showOnDesktop);
+
   return (
-    <div className="fixed top-14 start-4 z-10 grid grid-flow-col grid-rows-4 gap-3 sm:grid-flow-row sm:grid-cols-1 sm:gap-2.5 select-none">
-      {DESKTOP_APPS.map((appId) => {
+    <div className="fixed top-14 start-4 z-10 grid grid-flow-col grid-rows-4 gap-3 sm:grid-flow-row sm:grid-cols-1 sm:gap-2 select-none">
+      {desktopApps.map((appId) => {
         const label = getAppLabel(appId, settings.language);
         return (
           <button
@@ -21,7 +21,6 @@ export const DesktopIcons: React.FC = () => {
             type="button"
             onDoubleClick={() => openApp(appId)}
             onClick={(e) => {
-              // Single tap on touch/mobile opens immediately
               if (window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 768) {
                 e.preventDefault();
                 openApp(appId);

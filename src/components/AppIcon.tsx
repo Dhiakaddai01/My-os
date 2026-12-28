@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  Activity,
   Calculator,
   CalendarDays,
   CheckSquare,
@@ -20,6 +21,7 @@ const ICON_MAP: Record<
   calendar: { Icon: CalendarDays, bg: 'bg-rose-600', fg: 'text-white' },
   terminal: { Icon: Terminal, bg: 'bg-slate-800 dark:bg-slate-700', fg: 'text-slate-100' },
   calculator: { Icon: Calculator, bg: 'bg-slate-600', fg: 'text-white' },
+  taskmanager: { Icon: Activity, bg: 'bg-indigo-600', fg: 'text-white' },
   settings: { Icon: Settings, bg: 'bg-zinc-600', fg: 'text-white' },
 };
 

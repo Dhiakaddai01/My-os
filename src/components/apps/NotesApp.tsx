@@ -4,18 +4,19 @@ import { useOS } from '../../context/OSContext';
 import { useStrings } from '../../i18n';
 
 interface NotesAppProps {
-  initialFileId?: string;
+  windowId: string;
+  fileId?: string;
 }
 
-export const NotesApp: React.FC<NotesAppProps> = ({ initialFileId }) => {
-  const { settings, files, createFileNode, updateFileNode, deleteFileNode } = useOS();
+export const NotesApp: React.FC<NotesAppProps> = ({ fileId }) => {
+  const { settings, files, createFileNode, updateFileNode, moveFileToTrash } = useOS();
   const s = useStrings(settings.language);
   const [search, setSearch] = useState('');
 
   const textFiles = useMemo(() => {
     const q = search.trim().toLowerCase();
     return files
-      .filter((f) => f.type === 'file')
+      .filter((f) => f.type === 'file' && !f.trashedAt)
       .filter(
         (f) =>
           !q ||
@@ -26,28 +27,36 @@ export const NotesApp: React.FC<NotesAppProps> = ({ initialFileId }) => {
   }, [files, search]);
 
   const [selectedId, setSelectedId] = useState<string | null>(
-    initialFileId ?? textFiles[0]?.id ?? null,
+    fileId ?? textFiles[0]?.id ?? null,
   );
 
   useEffect(() => {
-    if (initialFileId && files.some((f) => f.id === initialFileId && f.type === 'file')) {
-      setSelectedId(initialFileId);
+    if (fileId && files.some((f) => f.id === fileId && f.type === 'file' && !f.trashedAt)) {
+      setSelectedId(fileId);
     }
-  }, [initialFileId, files]);
+  }, [fileId, files]);
 
-  const selectedFile = files.find((f) => f.id === selectedId && f.type === 'file') ?? null;
+  const selectedFile =
+    files.find((f) => f.id === selectedId && f.type === 'file' && !f.trashedAt) ?? null;
 
   const handleNewNote = () => {
-    const label = settings.language === 'ar' ? `ملاحظة ${files.filter((f) => f.type === 'file').length + 1}.txt` : `note-${files.filter((f) => f.type === 'file').length + 1}.txt`;
-    const created = createFileNode(label, 'file', null, '');
-    setSelectedId(created.id);
-    setSearch('');
+    const base = files.filter((f) => f.type === 'file' && !f.trashedAt).length + 1;
+    let candidate = settings.language === 'ar' ? `ملاحظة ${base}.txt` : `note-${base}.txt`;
+    let res = createFileNode(candidate, 'file', null, '');
+    if (res.error) {
+      candidate = `note-${Date.now().toString(36)}.txt`;
+      res = createFileNode(candidate, 'file', null, '');
+    }
+    if (res.node) {
+      setSelectedId(res.node.id);
+      setSearch('');
+    }
   };
 
   const handleDelete = (id: string) => {
-    deleteFileNode(id);
+    moveFileToTrash(id);
     if (selectedId === id) {
-      const remaining = files.filter((f) => f.type === 'file' && f.id !== id);
+      const remaining = files.filter((f) => f.type === 'file' && !f.trashedAt && f.id !== id);
       setSelectedId(remaining[0]?.id ?? null);
     }
   };
@@ -136,7 +145,7 @@ export const NotesApp: React.FC<NotesAppProps> = ({ initialFileId }) => {
               <button
                 type="button"
                 onClick={() => handleDelete(selectedFile.id)}
-                title={s.delete}
+                title={s.moveToTrash}
                 className="p-1.5 rounded-md text-slate-500 hover:text-rose-600 hover:bg-rose-50 dark:text-slate-400 dark:hover:text-rose-400 dark:hover:bg-rose-950/50 transition-colors cursor-pointer shrink-0"
               >
                 <Trash2 className="w-4 h-4" />

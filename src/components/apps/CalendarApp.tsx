@@ -10,7 +10,7 @@ function toIso(date: Date): string {
   return `${y}-${m}-${d}`;
 }
 
-export const CalendarApp: React.FC = () => {
+export const CalendarApp: React.FC<{ windowId?: string }> = () => {
   const { settings, events, addEvent, deleteEvent } = useOS();
   const s = useStrings(settings.language);
   const isRtl = settings.language === 'ar';

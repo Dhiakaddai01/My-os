@@ -3,7 +3,7 @@ import { Delete } from 'lucide-react';
 import { useOS } from '../../context/OSContext';
 import { useStrings } from '../../i18n';
 
-export const CalculatorApp: React.FC = () => {
+export const CalculatorApp: React.FC<{ windowId?: string }> = () => {
   const { settings } = useOS();
   const s = useStrings(settings.language);
 

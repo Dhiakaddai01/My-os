@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AppId } from '../../types';
 import { useOS } from '../../context/OSContext';
+import { ALL_APP_IDS } from '../../engine/appRegistry';
+import { formatFolderPath, getActiveFiles, getTrashedFiles, resolvePathToNode } from '../../engine/vfs';
 import { useStrings } from '../../i18n';
 
 interface HistoryEntry {
@@ -9,26 +11,24 @@ interface HistoryEntry {
   text: string;
 }
 
-const VALID_APPS: AppId[] = [
-  'files',
-  'notes',
-  'tasks',
-  'calendar',
-  'terminal',
-  'calculator',
-  'settings',
-];
+const MAX_BUFFER = 300;
 
-export const TerminalApp: React.FC = () => {
+export const TerminalApp: React.FC<{ windowId: string }> = () => {
   const {
     settings,
     updateSettings,
     files,
     createFileNode,
     updateFileNode,
-    deleteFileNode,
-    getFolderPath,
+    moveFileToTrash,
+    restoreFromTrash,
+    undo,
+    redo,
     openApp,
+    switchWorkspace,
+    tileCurrentWorkspace,
+    pushNotification,
+    plugins,
   } = useOS();
   const s = useStrings(settings.language);
 
@@ -47,186 +47,302 @@ export const TerminalApp: React.FC = () => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [entries]);
 
-  const cwdPath = () => {
-    const chain = getFolderPath(cwdId);
-    return chain.length === 0 ? '~' : `~/${chain.map((f) => f.name).join('/')}`;
-  };
+  const cwdPath = () => formatFolderPath(files, cwdId);
 
   const push = (type: HistoryEntry['type'], text: string) => {
     const id = nextIdRef.current++;
-    setEntries((prev) => [...prev, { id, type, text }]);
+    setEntries((prev) => [...prev.slice(-MAX_BUFFER + 1), { id, type, text }]);
   };
 
-  const runCommand = (raw: string) => {
-    const line = raw.trim();
-    const prompt = `${cwdPath()} $ ${line}`;
-    push('cmd', prompt);
-    if (!line) return;
+  const executeStage = (
+    rawStage: string,
+    pipedInput: string | null,
+  ): { output: string; isError?: boolean; handled?: boolean } => {
+    const line = rawStage.trim();
+    if (!line) return { output: '' };
 
-    setCmdHistory((prev) => [line, ...prev].slice(0, 40));
-    setHistoryIndex(-1);
-
-    const children = files.filter((f) => f.parentId === cwdId);
-
-    // Handle echo text > filename
+    // Handle echo text > file
     const echoMatch = line.match(/^echo\s+(.+?)\s*>\s*(.+)$/);
     if (echoMatch) {
       const body = echoMatch[1].replace(/^["']|["']$/g, '');
       const targetName = echoMatch[2].trim();
-      const existing = children.find((f) => f.name === targetName && f.type === 'file');
+      const active = getActiveFiles(files);
+      const existing = active.find(
+        (f) => f.parentId === cwdId && f.name === targetName && f.type === 'file',
+      );
       if (existing) {
         updateFileNode(existing.id, { content: body });
       } else {
-        createFileNode(targetName, 'file', cwdId, body);
+        const res = createFileNode(targetName, 'file', cwdId, body);
+        if (res.error) return { output: res.error, isError: true };
       }
-      push('out', `Saved to ${targetName}`);
-      return;
+      return { output: `Saved to ${targetName}` };
     }
 
     const parts = line.split(/\s+/);
     const cmd = parts[0].toLowerCase();
     const arg = line.slice(parts[0].length).trim();
+    const active = getActiveFiles(files);
+    const children = active.filter((f) => f.parentId === cwdId);
+
+    // Check custom enabled plugins first
+    const plugin = plugins.find((p) => p.enabled && p.command.toLowerCase() === cmd);
+    if (plugin) {
+      const scriptLines = plugin.script
+        .split('\n')
+        .map((l) => l.trim())
+        .filter((l) => l && !l.startsWith('#'));
+      const outputs: string[] = [];
+      for (const sl of scriptLines) {
+        const r = executeStage(sl, null);
+        if (r.output) outputs.push(r.output);
+      }
+      return { output: outputs.join('\n') || `Ran plugin: ${plugin.command}` };
+    }
 
     switch (cmd) {
       case 'help':
-        push(
-          'out',
-          [
-            'Commands:',
-            '  help              Show this list',
-            '  ls                List current directory',
-            '  pwd               Print working directory',
-            '  cd <folder|..|~>  Change directory',
-            '  mkdir <name>      Create folder',
-            '  touch <name>      Create empty text file',
-            '  cat <file>        Print file content',
-            '  echo text > file  Write text to file',
-            '  rm <name>         Delete file or folder',
-            '  open <app>        Open app (files, notes, tasks, calendar, calculator, settings)',
-            '  theme dark|light  Switch theme',
-            '  lang ar|en        Switch language',
-            '  whoami            Show current user',
-            '  date              Show current date & time',
-            '  clear             Clear terminal',
+        return {
+          output: [
+            'Core & VFS:',
+            '  ls | pwd | cd <path> | mkdir <name> | touch <name> | cat <file>',
+            '  cp <src> <dest> | mv <src> <dest> | rm <name> | restore <name> | trash',
+            '  undo | redo | echo text > file | run <script.sh>',
+            'Pipes & Filters (use |):',
+            '  grep <word> | head [n] | tail [n] | sort | wc',
+            'System:',
+            '  open <app> | workspace <1|2|3> | tile | notify <msg>',
+            '  theme dark|light | lang ar|en | whoami | date | plugins | clear',
           ].join('\n'),
-        );
-        break;
+        };
       case 'clear':
         setEntries([]);
-        break;
+        return { output: '', handled: true };
       case 'pwd':
-        push('out', cwdPath());
-        break;
+        return { output: cwdPath() };
       case 'whoami':
-        push('out', settings.userName || 'user');
-        break;
+        return { output: settings.userName || 'user' };
       case 'date':
-        push('out', new Date().toString());
-        break;
+        return { output: new Date().toString() };
+      case 'echo':
+        return { output: arg.replace(/^["']|["']$/g, '') };
+      case 'plugins':
+        return {
+          output:
+            plugins.length === 0
+              ? '(no plugins)'
+              : plugins
+                  .map((p) => `${p.command} [${p.enabled ? 'on' : 'off'}] - ${p.title}`)
+                  .join('\n'),
+        };
       case 'ls': {
-        if (children.length === 0) {
-          push('out', '(empty)');
-        } else {
-          const sorted = [...children].sort((a, b) =>
+        const targetRes = arg ? resolvePathToNode(files, cwdId, arg) : { node: cwdId ? active.find((f) => f.id === cwdId) ?? null : null, exists: true };
+        if (!targetRes.exists) return { output: `ls: not found: ${arg}`, isError: true };
+        const parentId = targetRes.node ? targetRes.node.id : null;
+        const list = active
+          .filter((f) => f.parentId === parentId)
+          .sort((a, b) =>
             a.type !== b.type ? (a.type === 'folder' ? -1 : 1) : a.name.localeCompare(b.name),
           );
-          push('out', sorted.map((f) => (f.type === 'folder' ? `${f.name}/` : f.name)).join('   '));
-        }
-        break;
+        return {
+          output:
+            list.length === 0
+              ? '(empty)'
+              : list.map((f) => (f.type === 'folder' ? `${f.name}/` : f.name)).join('\n'),
+        };
       }
       case 'cd': {
-        if (!arg || arg === '~' || arg === '/') {
-          setCwdId(null);
-          return;
+        const res = resolvePathToNode(files, cwdId, arg || '~');
+        if (!res.exists || (res.node && res.node.type !== 'folder')) {
+          return { output: `cd: folder not found: ${arg}`, isError: true };
         }
-        if (arg === '..') {
-          const current = files.find((f) => f.id === cwdId);
-          setCwdId(current?.parentId ?? null);
-          return;
-        }
-        const target = children.find((f) => f.type === 'folder' && f.name === arg);
-        if (!target) {
-          push('err', `cd: folder not found: ${arg}`);
-        } else {
-          setCwdId(target.id);
-        }
-        break;
+        setCwdId(res.node ? res.node.id : null);
+        return { output: '' };
       }
       case 'mkdir': {
-        if (!arg) {
-          push('err', 'Usage: mkdir <folder_name>');
-          return;
-        }
-        createFileNode(arg, 'folder', cwdId);
-        push('out', `Created folder: ${arg}`);
-        break;
+        if (!arg) return { output: 'Usage: mkdir <name>', isError: true };
+        const res = createFileNode(arg, 'folder', cwdId);
+        return res.error
+          ? { output: res.error, isError: true }
+          : { output: `Created folder: ${arg}` };
       }
       case 'touch': {
-        if (!arg) {
-          push('err', 'Usage: touch <file_name>');
-          return;
-        }
-        createFileNode(arg, 'file', cwdId, '');
-        push('out', `Created file: ${arg}`);
-        break;
+        if (!arg) return { output: 'Usage: touch <name>', isError: true };
+        const res = createFileNode(arg, 'file', cwdId, '');
+        return res.error
+          ? { output: res.error, isError: true }
+          : { output: `Created file: ${arg}` };
       }
       case 'cat': {
-        if (!arg) {
-          push('err', 'Usage: cat <file_name>');
-          return;
+        const res = resolvePathToNode(files, cwdId, arg);
+        if (!res.exists || !res.node || res.node.type !== 'file') {
+          return { output: `cat: file not found: ${arg}`, isError: true };
         }
-        const file = children.find((f) => f.type === 'file' && f.name === arg);
-        if (!file) {
-          push('err', `cat: file not found: ${arg}`);
-        } else {
-          push('out', file.content || '(empty file)');
+        return { output: res.node.content ?? '' };
+      }
+      case 'grep': {
+        const term = arg.toLowerCase();
+        if (!term) return { output: 'Usage: grep <pattern>', isError: true };
+        const source = pipedInput ?? '';
+        const matched = source
+          .split('\n')
+          .filter((l) => l.toLowerCase().includes(term));
+        return { output: matched.join('\n') || '(no matches)' };
+      }
+      case 'sort': {
+        const source = pipedInput ?? '';
+        return { output: source.split('\n').sort((a, b) => a.localeCompare(b)).join('\n') };
+      }
+      case 'head': {
+        const n = Math.max(1, parseInt(arg || '5', 10) || 5);
+        return { output: (pipedInput ?? '').split('\n').slice(0, n).join('\n') };
+      }
+      case 'tail': {
+        const n = Math.max(1, parseInt(arg || '5', 10) || 5);
+        const lines = (pipedInput ?? '').split('\n');
+        return { output: lines.slice(-n).join('\n') };
+      }
+      case 'wc': {
+        const source = pipedInput ?? '';
+        const lines = source ? source.split('\n').length : 0;
+        const words = source.trim() ? source.trim().split(/\s+/).length : 0;
+        const bytes = new TextEncoder().encode(source).length;
+        return { output: `${lines} lines · ${words} words · ${bytes} bytes` };
+      }
+      case 'cp': {
+        if (parts.length < 3) return { output: 'Usage: cp <src> <dest>', isError: true };
+        const src = resolvePathToNode(files, cwdId, parts[1]);
+        if (!src.exists || !src.node || src.node.type !== 'file') {
+          return { output: `cp: file not found: ${parts[1]}`, isError: true };
         }
-        break;
+        const res = createFileNode(parts[2], 'file', cwdId, src.node.content ?? '');
+        return res.error
+          ? { output: res.error, isError: true }
+          : { output: `Copied ${parts[1]} -> ${parts[2]}` };
+      }
+      case 'mv': {
+        if (parts.length < 3) return { output: 'Usage: mv <src> <new_name_or_folder>', isError: true };
+        const src = resolvePathToNode(files, cwdId, parts[1]);
+        if (!src.exists || !src.node) {
+          return { output: `mv: not found: ${parts[1]}`, isError: true };
+        }
+        const dest = resolvePathToNode(files, cwdId, parts[2]);
+        if (dest.exists && dest.node && dest.node.type === 'folder') {
+          const res = updateFileNode(src.node.id, { parentId: dest.node.id });
+          return res.ok ? { output: `Moved ${src.node.name} -> ${dest.node.name}/` } : { output: res.error || 'Error', isError: true };
+        }
+        const res = updateFileNode(src.node.id, { name: parts[2] });
+        return res.ok ? { output: `Renamed ${src.node.name} -> ${parts[2]}` } : { output: res.error || 'Error', isError: true };
       }
       case 'rm': {
-        if (!arg) {
-          push('err', 'Usage: rm <name>');
-          return;
-        }
+        if (!arg) return { output: 'Usage: rm <name>', isError: true };
         const target = children.find((f) => f.name === arg);
-        if (!target) {
-          push('err', `rm: not found: ${arg}`);
-        } else {
-          deleteFileNode(target.id);
-          push('out', `Removed: ${arg}`);
-        }
-        break;
+        if (!target) return { output: `rm: not found: ${arg}`, isError: true };
+        moveFileToTrash(target.id);
+        return { output: `Moved to Trash: ${arg}` };
       }
+      case 'trash': {
+        const trashed = getTrashedFiles(files);
+        return {
+          output: trashed.length === 0 ? '(trash is empty)' : trashed.map((t) => t.name).join('\n'),
+        };
+      }
+      case 'restore': {
+        const trashed = getTrashedFiles(files);
+        const target = trashed.find((t) => t.name === arg);
+        if (!target) return { output: `restore: not in trash: ${arg}`, isError: true };
+        restoreFromTrash(target.id);
+        return { output: `Restored: ${arg}` };
+      }
+      case 'undo':
+        return { output: undo() ? 'Undid last file operation.' : 'Nothing to undo.' };
+      case 'redo':
+        return { output: redo() ? 'Redid file operation.' : 'Nothing to redo.' };
+      case 'run': {
+        const res = resolvePathToNode(files, cwdId, arg);
+        if (!res.exists || !res.node || res.node.type !== 'file') {
+          return { output: `run: script not found: ${arg}`, isError: true };
+        }
+        const lines = (res.node.content ?? '')
+          .split('\n')
+          .map((l) => l.trim())
+          .filter((l) => l && !l.startsWith('#'));
+        const out: string[] = [];
+        for (const l of lines) {
+          const r = executeStage(l, null);
+          if (r.output) out.push(r.output);
+        }
+        return { output: out.join('\n') || `Executed ${res.node.name}` };
+      }
+      case 'workspace': {
+        const idx = parseInt(arg, 10) - 1;
+        const targetWs = settings.workspaces[idx];
+        if (!targetWs) return { output: 'Usage: workspace 1|2|3', isError: true };
+        switchWorkspace(targetWs.id);
+        return { output: `Switched to workspace ${idx + 1}` };
+      }
+      case 'tile':
+        tileCurrentWorkspace();
+        return { output: 'Tiled visible windows.' };
+      case 'notify':
+        if (!arg) return { output: 'Usage: notify <message>', isError: true };
+        pushNotification(arg, undefined, 'info');
+        return { output: `Notification sent.` };
       case 'open': {
         const appArg = arg.toLowerCase() as AppId;
-        if (!VALID_APPS.includes(appArg)) {
-          push('err', `Unknown app. Try: ${VALID_APPS.join(', ')}`);
-        } else {
-          openApp(appArg);
-          push('out', `Opened ${appArg}`);
+        if (!ALL_APP_IDS.includes(appArg)) {
+          return { output: `Unknown app. Try: ${ALL_APP_IDS.join(', ')}`, isError: true };
         }
-        break;
+        openApp(appArg);
+        return { output: `Opened ${appArg}` };
       }
-      case 'theme': {
+      case 'theme':
         if (arg === 'dark' || arg === 'light') {
           updateSettings({ theme: arg });
-          push('out', `Theme set to ${arg}`);
-        } else {
-          push('err', 'Usage: theme dark | light');
+          return { output: `Theme set to ${arg}` };
         }
-        break;
-      }
-      case 'lang': {
+        return { output: 'Usage: theme dark | light', isError: true };
+      case 'lang':
         if (arg === 'ar' || arg === 'en') {
           updateSettings({ language: arg });
-          push('out', `Language set to ${arg}`);
-        } else {
-          push('err', 'Usage: lang ar | en');
+          return { output: `Language set to ${arg}` };
         }
+        return { output: 'Usage: lang ar | en', isError: true };
+      default:
+        return { output: `Command not found: ${cmd}. Type help.`, isError: true };
+    }
+  };
+
+  const runCommand = (raw: string) => {
+    const line = raw.trim();
+    push('cmd', `${cwdPath()} $ ${line}`);
+    if (!line) return;
+
+    setCmdHistory((prev) => [line, ...prev].slice(0, 50));
+    setHistoryIndex(-1);
+
+    // Pipe execution: cmd1 | cmd2 | cmd3
+    const stages = line.split('|').map((st) => st.trim()).filter(Boolean);
+    let piped: string | null = null;
+    let lastError = false;
+    let handledClear = false;
+
+    for (const stage of stages) {
+      const res = executeStage(stage, piped);
+      if (res.handled) {
+        handledClear = true;
         break;
       }
-      default:
-        push('err', `Command not found: ${cmd}. Type help for commands.`);
+      if (res.isError) {
+        piped = res.output;
+        lastError = true;
+        break;
+      }
+      piped = res.output;
+    }
+
+    if (!handledClear && piped) {
+      push(lastError ? 'err' : 'out', piped);
     }
   };
 

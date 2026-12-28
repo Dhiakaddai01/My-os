@@ -11,13 +11,34 @@ function todayIso(offsetDays = 0): string {
 
 const nowIso = new Date().toISOString();
 
+export const DEFAULT_SHORTCUTS = {
+  launcher: 'Ctrl+k',
+  tileWindows: 'Alt+t',
+  closeWindow: 'Alt+w',
+  undo: 'Ctrl+z',
+  redo: 'Ctrl+y',
+  workspace1: 'Ctrl+1',
+  workspace2: 'Ctrl+2',
+  workspace3: 'Ctrl+3',
+};
+
+export const DEFAULT_WORKSPACES = [
+  { id: 'ws-1', nameAr: 'العمل', nameEn: 'Work' },
+  { id: 'ws-2', nameAr: 'الدراسة', nameEn: 'Study' },
+  { id: 'ws-3', nameAr: 'شخصي', nameEn: 'Personal' },
+];
+
 export const DEFAULT_SETTINGS: OSSettings = {
   theme: 'dark',
   language: 'ar',
   accent: 'blue',
   wallpaperId: 'midnight-slate',
   showDesktopIcons: true,
+  showWidgets: true,
   userName: 'ضياء',
+  shortcuts: DEFAULT_SHORTCUTS,
+  workspaces: DEFAULT_WORKSPACES,
+  activeWorkspaceId: 'ws-1',
 };
 
 export const INITIAL_FILES: FileNode[] = [
@@ -52,15 +73,15 @@ export const INITIAL_FILES: FileNode[] = [
     parentId: null,
     content: `مرحباً بك في My-os
 
-هذا هو نظام التشغيل الشخصي الخاص بك داخل المتصفح. يمكنك استخدامه لتنظيم ملفاتك وملاحظاتك ومهامك اليومية بسهولة وهدوء.
-
-اختصارات سريعة:
-• Ctrl + K أو Cmd + K لفتح البحث السريع وتشغيل التطبيقات
-• انقر مرتين على شريط عنوان أي نافذة لتكبيرها أو استعادتها
-• اسحب الزاوية السفلية لتغيير حجم أي نافذة
-• انقر بزر الفأرة الأيمن على سطح المكتب لإنشاء ملف أو فتح الطرفية
-
-كل التغييرات تُحفظ تلقائياً داخل متصفحك.`,
+تمت ترقية المحرك لدعم جميع الميزات المتقدمة:
+• تخزين IndexedDB مع نسخ احتياطية ذرّية ولقطات استعادة (Snapshots)
+• مساحات عمل متعددة (العمل / الدراسة / شخصي) عبر الشريط العلوي أو Ctrl+1/2/3
+• التصاق وتبليط النوافذ (اسحب النافذة للحافة أو اضغط Alt+T)
+• سلة مهملات مع استعادة وتراجع/إعادة (Ctrl+Z / Ctrl+Y)
+• سحب وإفلات ملفات من جهازك مباشرة إلى سطح المكتب أو مدير الملفات
+• تعدد نسخ التطبيقات (يمكن فتح أكثر من نافذة للملاحظات أو الملفات أو الطرفية)
+• طرفية متقدمة تدعم الأنابيب (|) والسكريبتات (run startup.sh) والأوامر المخصصة
+• مدير النظام لمتابعة النوافذ النشطة واستهلاك التخزين الحقيقي وزمن الفتح`,
     createdAt: nowIso,
     updatedAt: nowIso,
   },
@@ -74,7 +95,20 @@ export const INITIAL_FILES: FileNode[] = [
 1. مراجعة هيكل مشروع My-os وتنظيم المجلدات.
 2. تدوين أهم الملاحظات والأفكار للمرحلة القادمة.
 3. إكمال المهام ذات الأولوية العالية قبل نهاية الأسبوع.
-4. تخصيص الخلفية والمظهر بما يناسب بيئة العمل.`,
+4. حفظ لقطة استعادة بعد تنظيم الملفات.`,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  },
+  {
+    id: 'file-startup',
+    name: 'startup.sh',
+    type: 'file',
+    parentId: 'folder-projects',
+    content: `# Sample My-os terminal script
+open notes
+open tasks
+tile
+notify Workspace initialized from startup.sh`,
     createdAt: nowIso,
     updatedAt: nowIso,
   },
@@ -85,20 +119,31 @@ export const INITIAL_FILES: FileNode[] = [
     parentId: 'folder-projects',
     content: `Available commands inside My-os Terminal:
 
-help              Show command list
-ls                List files in current directory
-cd <folder>       Enter a folder (use .. to go up)
-pwd               Print current directory path
-mkdir <name>      Create a new folder
-touch <name>      Create an empty text file
-cat <file>        Read file contents
-echo text > file  Write text into a file
-rm <name>         Delete a file or folder
-open <app>        Launch an app (files, notes, tasks, calendar, calculator, settings)
-theme dark|light  Switch system appearance
-lang ar|en        Switch system language
-date              Print current date and time
-clear             Clear terminal output`,
+help                 Show command list
+ls                   List files (supports pipes: ls | sort | wc)
+cd <path|..|~>       Change folder using relative or absolute paths
+pwd                  Print current directory path
+mkdir <name>         Create a new folder
+touch <name>         Create an empty text file
+cat <file>           Read file contents (supports pipes: cat file | grep word)
+grep <pattern>       Filter piped text or file content
+head [n] / tail [n]  First or last n lines
+sort / wc            Sort lines or count lines/words/bytes
+echo text > file     Write text into a file
+cp <src> <dest>      Duplicate a file
+mv <src> <dest>      Move or rename a file/folder
+rm <name>            Move item to Trash
+restore <name>       Restore item from Trash
+trash                List items in Trash
+undo / redo          Undo or redo last file operation
+run <script.sh>      Execute a command script from VFS
+workspace <1|2|3>    Switch virtual workspace
+tile                 Tile all visible windows
+notify <message>     Push a system notification
+open <app>           Launch an app (or plugin command)
+theme dark|light     Switch system appearance
+lang ar|en           Switch system language
+clear                Clear terminal output`,
     createdAt: nowIso,
     updatedAt: nowIso,
   },
@@ -136,8 +181,8 @@ export const INITIAL_TASKS: TaskItem[] = [
   },
   {
     id: 'task-3',
-    title: 'تجربة أوامر الطرفية الأساسية مثل ls و mkdir',
-    completed: true,
+    title: 'تجربة سكريبت startup.sh داخل الطرفية',
+    completed: false,
     priority: 'low',
     dueDate: todayIso(0),
     createdAt: nowIso,

@@ -6,7 +6,7 @@ import { useStrings } from '../../i18n';
 
 type TaskFilter = 'all' | 'active' | 'completed';
 
-export const TasksApp: React.FC = () => {
+export const TasksApp: React.FC<{ windowId?: string }> = () => {
   const { settings, tasks, addTask, toggleTask, deleteTask, clearCompletedTasks } = useOS();
   const s = useStrings(settings.language);
 
