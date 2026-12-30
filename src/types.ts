@@ -15,7 +15,8 @@ export type AppId =
   | 'vault'
   | 'focus'
   | 'store'
-  | 'hub';
+  | 'hub'
+  | 'twin';
 
 export type Language = 'ar' | 'en' | 'fr';
 export type ThemeMode = 'light' | 'dark';
@@ -117,6 +118,7 @@ export interface OSSettings {
 export interface WindowPayload {
   fileId?: string;
   initialFolderId?: string | null;
+  initialPrompt?: string;
 }
 
 export interface WindowState {

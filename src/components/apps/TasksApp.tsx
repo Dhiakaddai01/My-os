@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Check, Plus, Trash2 } from 'lucide-react';
+import { Check, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { TaskPriority } from '../../types';
 import { useOS } from '../../context/OSContext';
 import { useStrings } from '../../i18n';
@@ -7,7 +7,7 @@ import { useStrings } from '../../i18n';
 type TaskFilter = 'all' | 'active' | 'completed';
 
 export const TasksApp: React.FC<{ windowId?: string }> = () => {
-  const { settings, tasks, addTask, toggleTask, deleteTask, clearCompletedTasks } = useOS();
+  const { settings, tasks, addTask, toggleTask, deleteTask, clearCompletedTasks, openApp } = useOS();
   const s = useStrings(settings.language);
 
   const [filter, setFilter] = useState<TaskFilter>('all');
@@ -173,19 +173,36 @@ export const TasksApp: React.FC<{ windowId?: string }> = () => {
       </div>
 
       {/* Footer Summary */}
-      <div className="px-4 py-2.5 border-t border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 flex items-center justify-between tabular-nums">
+      <div className="px-4 py-2.5 border-t border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 flex items-center justify-between gap-2 tabular-nums">
         <span>
           {remainingCount} {s.remaining} · {completedCount} {s.completed}
         </span>
-        {completedCount > 0 && (
+        <div className="flex items-center gap-3">
           <button
             type="button"
-            onClick={clearCompletedTasks}
-            className="text-slate-600 dark:text-slate-300 hover:text-rose-600 dark:hover:text-rose-400 transition-colors cursor-pointer"
+            onClick={() =>
+              openApp('twin', {
+                initialPrompt:
+                  settings.language === 'ar'
+                    ? 'رتّب مهامي المفتوحة حسب الأولوية واقترح خطة يوم عملية وجلسات تركيز ومواعيد مقترحة.'
+                    : 'Prioritize my open tasks and propose a realistic daily schedule with focus blocks.',
+              })
+            }
+            className="text-indigo-600 dark:text-indigo-300 hover:underline flex items-center gap-1 cursor-pointer font-medium"
           >
-            {s.clearCompleted}
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>{settings.language === 'ar' ? 'خطة اليوم الذكية' : 'AI Day Plan'}</span>
           </button>
-        )}
+          {completedCount > 0 && (
+            <button
+              type="button"
+              onClick={clearCompletedTasks}
+              className="text-slate-600 dark:text-slate-300 hover:text-rose-600 dark:hover:text-rose-400 transition-colors cursor-pointer"
+            >
+              {s.clearCompleted}
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );

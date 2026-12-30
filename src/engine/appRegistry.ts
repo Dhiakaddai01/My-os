@@ -17,7 +17,12 @@ export interface AppRegistryEntry {
   showInTaskbar: boolean;
   showOnDesktop: boolean;
   pinnedInStart: boolean;
-  component: ComponentType<{ windowId: string; fileId?: string; initialFolderId?: string | null }>;
+  component: ComponentType<{
+    windowId: string;
+    fileId?: string;
+    initialFolderId?: string | null;
+    initialPrompt?: string;
+  }>;
 }
 
 export const APP_REGISTRY: Record<AppId, AppRegistryEntry> = {
@@ -309,6 +314,23 @@ export const APP_REGISTRY: Record<AppId, AppRegistryEntry> = {
     showOnDesktop: true,
     pinnedInStart: true,
     component: lazy(() => import('../components/apps/CatalogHubApp').then((m) => ({ default: m.CatalogHubApp }))),
+  },
+  twin: {
+    id: 'twin',
+    labelAr: 'التوأم الذكي (AI)',
+    labelEn: 'AI Twin',
+    labelFr: 'Jumeau IA',
+    defaultWidth: 920,
+    defaultHeight: 610,
+    minWidth: 540,
+    minHeight: 420,
+    allowMultiInstance: false,
+    capabilities: ['fs:read', 'fs:write', 'tasks', 'calendar', 'windows', 'settings', 'notifications'],
+    associations: [],
+    showInTaskbar: true,
+    showOnDesktop: true,
+    pinnedInStart: true,
+    component: lazy(() => import('../components/apps/AITwinApp').then((m) => ({ default: m.AITwinApp }))),
   },
 };
 

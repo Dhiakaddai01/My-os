@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AppId } from '../../types';
 import { useOS } from '../../context/OSContext';
+import { useAI } from '../../context/AIContext';
+import { estimateTokens, transformWithAI } from '../../engine/aiKernel';
 import { ALL_APP_IDS } from '../../engine/appRegistry';
 import { formatFolderPath, getActiveFiles, getTrashedFiles, resolvePathToNode } from '../../engine/vfs';
 import { useStrings } from '../../i18n';
@@ -31,6 +33,7 @@ export const TerminalApp: React.FC<{ windowId: string }> = () => {
     lockSystem,
     plugins,
   } = useOS();
+  const ai = useAI();
   const s = useStrings(settings.language);
 
   const [cwdId, setCwdId] = useState<string | null>(null);
@@ -120,6 +123,8 @@ export const TerminalApp: React.FC<{ windowId: string }> = () => {
             'System:',
             '  open <app> | workspace <1|2|3> | tile | lock | notify <msg>',
             '  env | export KEY=VAL | theme dark|light | lang ar|en|fr | whoami | date | plugins | clear',
+            'AI Twin:',
+            '  ai <natural request>  (translates to a previewed My-os command; never auto-runs)',
             'Tips: Press Tab for autocomplete. Use rm --dry-run <name> to preview.',
           ].join('\n'),
         };
@@ -351,6 +356,42 @@ export const TerminalApp: React.FC<{ windowId: string }> = () => {
     setCmdHistory((prev) => [line, ...prev].slice(0, 50));
     setHistoryIndex(-1);
 
+    if (line.toLowerCase().startsWith('ai ')) {
+      const reqText = line.slice(3).trim();
+      if (!reqText) {
+        push('err', 'Usage: ai <describe the command you want>');
+        return;
+      }
+      if (ai.config.localOnly) {
+        push('err', 'Local-Only mode is enabled. Disable it in AI Twin / Settings to use ai commands.');
+        return;
+      }
+      push('out', 'Translating via Gemini server proxy (preview only)...');
+      void transformWithAI({
+        text: reqText,
+        task: 'Translate this request into a single valid My-os terminal command (available: ls, pwd, cd, mkdir, touch, cat, cp, mv, rm --dry-run, trash, restore, grep, sort, head, tail, wc, env, export, open <app>, workspace <1|2|3>, tile, lock, notify, theme, lang). Reply with the command on the first line and a brief one-sentence explanation on the second line.',
+        systemInstruction: 'Output only the suggested command and a concise explanation. Never claim it has already been executed.',
+        model: ai.config.model,
+      })
+        .then((res) => {
+          push('out', `[AI Preview · ${res.model}]\n${res.output}\n(Review and type/run manually to execute.)`);
+          ai.recordAuditAndUsage({
+            model: res.model,
+            endpoint: 'transform',
+            contextSummary: `terminal ai: ${reqText.slice(0, 60)}`,
+            actionsProposed: 1,
+            actionsApproved: 0,
+            approxTokens: estimateTokens(reqText + res.output),
+            status: 'ok',
+          });
+        })
+        .catch((err) => {
+          const msg = err instanceof Error ? err.message : String(err);
+          push('err', msg);
+        });
+      return;
+    }
+
     // Pipe execution: cmd1 | cmd2 | cmd3
     const stages = line.split('|').map((st) => st.trim()).filter(Boolean);
     let piped: string | null = null;
@@ -399,7 +440,7 @@ export const TerminalApp: React.FC<{ windowId: string }> = () => {
         'help', 'clear', 'pwd', 'ls', 'cd', 'mkdir', 'touch', 'cat', 'cp', 'mv', 'rm',
         'trash', 'restore', 'undo', 'redo', 'grep', 'sort', 'head', 'tail', 'wc',
         'env', 'export', 'open', 'workspace', 'tile', 'lock', 'notify', 'theme', 'lang',
-        'whoami', 'date', 'plugins', 'run',
+        'whoami', 'date', 'plugins', 'run', 'ai',
       ];
       const trimmed = input.trimStart();
       if (trimmed.startsWith('open ')) {

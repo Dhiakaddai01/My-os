@@ -16,6 +16,7 @@ import {
   Search,
   ShieldCheck,
   SlidersHorizontal,
+  Sparkles,
   Sun,
   Sunset,
   Trash2,
@@ -25,12 +26,15 @@ import {
 } from 'lucide-react';
 import { AccentColor, Language } from '../../types';
 import { useOS } from '../../context/OSContext';
+import { useAI } from '../../context/AIContext';
+import { AIModelChoice, AIPersonaMode, AIThinkingLevel } from '../../engine/aiKernel';
 import { useStrings } from '../../i18n';
 import { WALLPAPERS } from '../../data/wallpapers';
 import { PWAInstallButton } from '../PWAInstallButton';
 
 type SettingsTab =
   | 'system'
+  | 'ai'
   | 'personalization'
   | 'accessibility'
   | 'shortcuts'
@@ -64,7 +68,9 @@ export const SettingsApp: React.FC<{ windowId: string }> = () => {
     togglePlugin,
     deletePlugin,
     kernelLogs,
+    openApp,
   } = useOS();
+  const ai = useAI();
   const s = useStrings(settings.language);
 
   const [tab, setTab] = useState<SettingsTab>('personalization');
@@ -127,6 +133,7 @@ export const SettingsApp: React.FC<{ windowId: string }> = () => {
 
   const navItems: Array<{ id: SettingsTab; label: string; icon: React.ReactNode }> = [
     { id: 'system', label: s.system, icon: <SlidersHorizontal className="w-4 h-4" /> },
+    { id: 'ai', label: settings.language === 'ar' ? 'الذكاء والتوأم (AI)' : 'AI Core & Twin', icon: <Sparkles className="w-4 h-4" /> },
     { id: 'personalization', label: s.appearance, icon: <Palette className="w-4 h-4" /> },
     { id: 'accessibility', label: s.accessibility, icon: <Accessibility className="w-4 h-4" /> },
     { id: 'shortcuts', label: s.multitasking, icon: <Keyboard className="w-4 h-4" /> },
@@ -297,6 +304,82 @@ export const SettingsApp: React.FC<{ windowId: string }> = () => {
                 />
               </label>
             </div>
+          </div>
+        )}
+
+        {tab === 'ai' && (
+          <div className="space-y-5 max-w-2xl">
+            <h2 className="text-lg font-semibold text-slate-900 dark:text-white">
+              {settings.language === 'ar' ? 'نواة الذكاء الاصطناعي والتوأم الرقمي' : 'AI Core & Digital Twin'}
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {settings.language === 'ar'
+                ? 'يعمل المحرك عبر خادم التطبيق الآمن بمفتاح Google المرفق في Settings > Secrets دون تخزينه داخل المتصفح.'
+                : 'Powered through the server proxy using the key configured in Settings > Secrets.'}
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <label className="space-y-1.5">
+                <span className="font-medium text-slate-700 dark:text-slate-300">
+                  {settings.language === 'ar' ? 'النموذج الافتراضي' : 'Default Model'}
+                </span>
+                <select
+                  value={ai.config.model}
+                  onChange={(e) => ai.updateConfig({ model: e.target.value as AIModelChoice })}
+                  className="w-full h-9 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 outline-none"
+                >
+                  <option value="auto">Auto Router</option>
+                  <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>
+                  <option value="gemini-helium">gemini-helium</option>
+                  <option value="gemini-4-hydrogen">gemini-4-hydrogen</option>
+                </select>
+              </label>
+              <label className="space-y-1.5">
+                <span className="font-medium text-slate-700 dark:text-slate-300">
+                  {settings.language === 'ar' ? 'عمق التفكير' : 'Thinking Level'}
+                </span>
+                <select
+                  value={ai.config.thinkingLevel}
+                  onChange={(e) => ai.updateConfig({ thinkingLevel: e.target.value as AIThinkingLevel })}
+                  className="w-full h-9 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 outline-none"
+                >
+                  <option value="low">low</option>
+                  <option value="medium">medium</option>
+                  <option value="high">high</option>
+                </select>
+              </label>
+              <label className="space-y-1.5">
+                <span className="font-medium text-slate-700 dark:text-slate-300">
+                  {settings.language === 'ar' ? 'شخصية الرد' : 'Persona Mode'}
+                </span>
+                <select
+                  value={ai.config.personaMode}
+                  onChange={(e) => ai.updateConfig({ personaMode: e.target.value as AIPersonaMode })}
+                  className="w-full h-9 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 outline-none"
+                >
+                  <option value="twin">{settings.language === 'ar' ? 'بمثابتك (Twin)' : 'Digital Twin'}</option>
+                  <option value="advisor">{settings.language === 'ar' ? 'مستشار (Advisor)' : 'Advisor'}</option>
+                  <option value="concise">{settings.language === 'ar' ? 'مختصر (Concise)' : 'Concise'}</option>
+                </select>
+              </label>
+            </div>
+            <label className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 cursor-pointer text-xs">
+              <span>{settings.language === 'ar' ? 'وضع العمل المحلي فقط (إيقاف طلبات AI)' : 'Local-Only Mode (disable AI requests)'}</span>
+              <input
+                type="checkbox"
+                checked={ai.config.localOnly}
+                onChange={(e) => ai.updateConfig({ localOnly: e.target.checked })}
+                className="w-4 h-4 accent-amber-600 cursor-pointer"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => openApp('twin')}
+              className="px-4 py-2 rounded-lg text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer"
+              style={{ backgroundColor: 'var(--os-accent)' }}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>{settings.language === 'ar' ? 'فتح التوأم الذكي والذاكرة وسجل الشفافية' : 'Open AI Twin, Memory & Audit Log'}</span>
+            </button>
           </div>
         )}
 

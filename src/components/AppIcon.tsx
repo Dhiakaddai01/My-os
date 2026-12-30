@@ -14,6 +14,7 @@ import {
   Palette,
   Settings,
   ShieldCheck,
+  Sparkles,
   Store,
   Target,
   Terminal,
@@ -41,6 +42,7 @@ const ICON_MAP: Record<
   focus: { Icon: Target, bg: 'bg-orange-600', fg: 'text-white' },
   store: { Icon: Store, bg: 'bg-violet-600', fg: 'text-white' },
   hub: { Icon: Compass, bg: 'bg-gradient-to-br from-blue-600 to-cyan-500', fg: 'text-white' },
+  twin: { Icon: Sparkles, bg: 'bg-gradient-to-br from-indigo-600 via-blue-600 to-cyan-500', fg: 'text-white' },
 };
 
 interface AppIconProps {

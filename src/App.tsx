@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { AppId, SnapZone, WindowState } from './types';
 import { OSProvider, useOS } from './context/OSContext';
+import { AIProvider } from './context/AIContext';
 import { APP_REGISTRY } from './engine/appRegistry';
 import { getSnapRect } from './engine/snapping';
 import { useStrings } from './i18n';
@@ -48,6 +49,7 @@ const LazyWindowContent: React.FC<{ win: WindowState }> = ({ win }) => {
         windowId={win.id}
         fileId={win.payload?.fileId}
         initialFolderId={win.payload?.initialFolderId}
+        initialPrompt={win.payload?.initialPrompt}
       />
     </Suspense>
   );
@@ -362,7 +364,9 @@ const DesktopShell: React.FC = () => {
 export default function App() {
   return (
     <OSProvider>
-      <DesktopShell />
+      <AIProvider>
+        <DesktopShell />
+      </AIProvider>
     </OSProvider>
   );
 }

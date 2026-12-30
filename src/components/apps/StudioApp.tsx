@@ -9,10 +9,13 @@ import {
   Plus,
   Presentation,
   Save,
+  Sparkles,
   Table,
   Trash2,
 } from 'lucide-react';
 import { useOS } from '../../context/OSContext';
+import { useAI } from '../../context/AIContext';
+import { buildPersonaSystemInstruction, estimateTokens, transformWithAI } from '../../engine/aiKernel';
 
 type StudioMode = 'docs' | 'sheets' | 'slides';
 
@@ -85,6 +88,7 @@ function renderSafeMarkdown(md: string): React.ReactNode[] {
 
 export const StudioApp: React.FC<{ windowId: string }> = () => {
   const { settings, createFileNode, pushNotification } = useOS();
+  const ai = useAI();
   const isAr = settings.language === 'ar';
 
   const [mode, setMode] = useState<StudioMode>('docs');
@@ -92,6 +96,41 @@ export const StudioApp: React.FC<{ windowId: string }> = () => {
   const [markdown, setMarkdown] = useState(DEFAULT_MD);
   const [snapshots, setSnapshots] = useState<DocSnapshot[]>([]);
   const [showHistory, setShowHistory] = useState(false);
+  const [aiBusy, setAiBusy] = useState(false);
+
+  const runDocAI = async (taskPrompt: string, label: string) => {
+    if (aiBusy || !markdown.trim()) return;
+    if (ai.config.localOnly) {
+      pushNotification(isAr ? 'وضع العمل المحلي مفعّل' : 'Local-Only mode is active', undefined, 'warning');
+      return;
+    }
+    setAiBusy(true);
+    try {
+      saveDocSnapshot();
+      const sys = buildPersonaSystemInstruction(ai.config, settings.language, 'transform');
+      const res = await transformWithAI({
+        text: markdown,
+        task: taskPrompt,
+        systemInstruction: sys,
+        model: ai.config.model,
+      });
+      setMarkdown(res.output || markdown);
+      ai.recordAuditAndUsage({
+        model: res.model,
+        endpoint: 'transform',
+        contextSummary: `studio: ${label}`,
+        actionsProposed: 0,
+        actionsApproved: 1,
+        approxTokens: estimateTokens(markdown + res.output),
+        status: 'ok',
+      });
+      pushNotification(isAr ? 'تم تطبيق التعديل الذكي (حُفظت لقطة سابقة)' : 'AI edit applied (snapshot saved)', label, 'success');
+    } catch (err) {
+      pushNotification(err instanceof Error ? err.message : String(err), undefined, 'error');
+    } finally {
+      setAiBusy(false);
+    }
+  };
 
   // Sheet state
   const [headers, setHeaders] = useState<string[]>(['البند', 'الأولوية', 'الحالة']);
@@ -194,6 +233,34 @@ export const StudioApp: React.FC<{ windowId: string }> = () => {
               onChange={(e) => setDocTitle(e.target.value)}
               className="h-7 w-36 px-2 rounded-md text-xs bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 outline-none"
             />
+            <button
+              type="button"
+              disabled={aiBusy}
+              onClick={() =>
+                void runDocAI(
+                  'Rewrite and organize this Markdown document cleanly in the user writing style, preserving all facts.',
+                  'rewrite',
+                )
+              }
+              className="h-7 px-2 rounded-md text-xs border border-indigo-400/50 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-500/10 flex items-center gap-1 cursor-pointer disabled:opacity-50"
+            >
+              <Sparkles className="w-3 h-3" />
+              <span className="hidden sm:inline">{aiBusy ? '...' : isAr ? 'بأسلوبي' : 'Rewrite'}</span>
+            </button>
+            <button
+              type="button"
+              disabled={aiBusy}
+              onClick={() =>
+                void runDocAI(
+                  'Summarize this Markdown document into concise Arabic/matching-language bullet points and extract clear action items.',
+                  'summarize',
+                )
+              }
+              className="h-7 px-2 rounded-md text-xs border border-indigo-400/50 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-500/10 flex items-center gap-1 cursor-pointer disabled:opacity-50"
+            >
+              <Sparkles className="w-3 h-3" />
+              <span className="hidden sm:inline">{isAr ? 'تلخيص' : 'Summarize'}</span>
+            </button>
             <button
               type="button"
               onClick={saveDocSnapshot}

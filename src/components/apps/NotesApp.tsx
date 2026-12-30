@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Copy, Download, FilePlus, Search, Trash2, WrapText, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { Copy, Download, FilePlus, Search, Sparkles, Trash2, WrapText, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { useOS } from '../../context/OSContext';
+import { useAI } from '../../context/AIContext';
+import { buildPersonaSystemInstruction, estimateTokens, transformWithAI } from '../../engine/aiKernel';
 import { useStrings } from '../../i18n';
 
 interface NotesAppProps {
@@ -18,7 +20,9 @@ export const NotesApp: React.FC<NotesAppProps> = ({ fileId }) => {
     copyTextToClipboard,
     pushNotification,
   } = useOS();
+  const ai = useAI();
   const s = useStrings(settings.language);
+  const [aiBusy, setAiBusy] = useState(false);
 
   const activeFiles = useMemo(
     () => files.filter((f) => f.type === 'file' && !f.trashedAt),
@@ -88,6 +92,49 @@ export const NotesApp: React.FC<NotesAppProps> = ({ fileId }) => {
     URL.revokeObjectURL(url);
   };
 
+  const handleAIRefine = async () => {
+    if (!selectedFile || aiBusy) return;
+    if (ai.config.localOnly) {
+      pushNotification(settings.language === 'ar' ? 'وضع العمل المحلي مفعّل' : 'Local-Only mode is active', undefined, 'warning');
+      return;
+    }
+    if (ai.config.privateFileIds.includes(selectedFile.id)) {
+      pushNotification(
+        settings.language === 'ar' ? 'هذا الملف معزول كملف خاص' : 'This file is isolated as private',
+        selectedFile.name,
+        'warning',
+      );
+      return;
+    }
+    const text = selectedFile.content ?? '';
+    if (!text.trim()) return;
+    setAiBusy(true);
+    try {
+      const sys = buildPersonaSystemInstruction(ai.config, settings.language, 'transform');
+      const res = await transformWithAI({
+        text,
+        task: 'Polish and organize this note in the user writing style, keeping all facts and language intact.',
+        systemInstruction: sys,
+        model: ai.config.model,
+      });
+      if (res.output) updateFileNode(selectedFile.id, { content: res.output });
+      ai.recordAuditAndUsage({
+        model: res.model,
+        endpoint: 'transform',
+        contextSummary: `notes: ${selectedFile.name}`,
+        actionsProposed: 0,
+        actionsApproved: 1,
+        approxTokens: estimateTokens(text + res.output),
+        status: 'ok',
+      });
+      pushNotification(settings.language === 'ar' ? 'تم تحسين الملاحظة بأسلوبك' : 'Note refined in your style', selectedFile.name, 'success');
+    } catch (err) {
+      pushNotification(err instanceof Error ? err.message : String(err), undefined, 'error');
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
   const content = selectedFile?.content ?? '';
   const wordCount = content.trim() ? content.trim().split(/\s+/).length : 0;
   const charCount = content.length;
@@ -147,6 +194,15 @@ export const NotesApp: React.FC<NotesAppProps> = ({ fileId }) => {
           />
 
           <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              disabled={aiBusy}
+              onClick={() => void handleAIRefine()}
+              title={settings.language === 'ar' ? 'تحسين الملاحظة بأسلوبك' : 'Refine with AI Twin'}
+              className="p-1.5 rounded-md text-indigo-600 dark:text-indigo-300 hover:bg-indigo-500/10 cursor-pointer disabled:opacity-50"
+            >
+              <Sparkles className={`w-3.5 h-3.5 ${aiBusy ? 'animate-pulse' : ''}`} />
+            </button>
             <button
               type="button"
               onClick={() => setShowFind((p) => !p)}
