@@ -240,7 +240,7 @@ const DesktopShell: React.FC = () => {
 
   return (
     <div
-      className="relative w-screen h-screen overflow-hidden"
+      className="relative w-screen h-[100dvh] overflow-hidden"
       style={{ filter: `brightness(${settings.brightness || 100}%)` }}
       onClick={() => setContextMenu(null)}
       onDragOver={(e) => {

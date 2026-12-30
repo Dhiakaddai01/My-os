@@ -17,7 +17,7 @@ export const DesktopIcons: React.FC = () => {
   const pinnedCustomApps = customApps.filter((a) => a.pinnedOnDesktop);
 
   return (
-    <div className="fixed top-14 start-4 end-4 bottom-24 z-10 grid grid-flow-row sm:grid-flow-col grid-cols-4 sm:grid-cols-none sm:auto-cols-[92px] sm:grid-rows-[repeat(auto-fill,94px)] content-start gap-2.5 select-none overflow-y-auto sm:overflow-hidden">
+    <div className="fixed top-[calc(48px+env(safe-area-inset-top,0px))] start-3 end-3 sm:start-4 sm:end-4 bottom-[calc(84px+env(safe-area-inset-bottom,0px))] z-10 grid grid-flow-row sm:grid-flow-col grid-cols-4 sm:grid-cols-none sm:auto-cols-[92px] sm:grid-rows-[repeat(auto-fill,94px)] content-start gap-2 sm:gap-2.5 select-none overflow-y-auto os-scroll sm:overflow-hidden">
       {desktopApps.map((appId) => {
         const label = getAppLabel(appId, settings.language);
         return (

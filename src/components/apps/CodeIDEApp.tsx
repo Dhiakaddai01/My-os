@@ -279,7 +279,7 @@ export const CodeIDEApp: React.FC<{ windowId: string; fileId?: string }> = ({ fi
         </div>
 
         {/* Side Panel */}
-        <aside className="w-56 border-e border-slate-800 bg-slate-900/60 flex flex-col overflow-hidden shrink-0">
+        <aside className="hidden md:flex w-56 border-e border-slate-800 bg-slate-900/60 flex-col overflow-hidden shrink-0">
           {sideTab === 'files' && (
             <div className="flex-1 flex flex-col overflow-hidden p-2 gap-2">
               <form onSubmit={handleCreateFile} className="flex gap-1">
@@ -519,7 +519,7 @@ export const CodeIDEApp: React.FC<{ windowId: string; fileId?: string }> = ({ fi
             </div>
           )}
 
-          <div className="flex-1 flex overflow-hidden">
+          <div className="flex-1 flex flex-col md:flex-row overflow-hidden">
             {showDiff && selectedFile ? (
               <div className="flex-1 overflow-auto os-scroll p-3 font-mono-tabular text-[12px] bg-slate-950">
                 {fileDiff.map((ln, idx) => (
@@ -563,7 +563,7 @@ export const CodeIDEApp: React.FC<{ windowId: string; fileId?: string }> = ({ fi
             )}
 
             {showPreview && (
-              <div className="w-1/2 border-s border-slate-800 bg-white flex flex-col shrink-0">
+              <div className="w-full h-1/2 md:w-1/2 md:h-auto border-t md:border-t-0 md:border-s border-slate-800 bg-white flex flex-col shrink-0">
                 {canPreview ? (
                   <iframe
                     title="IDE Live Preview"

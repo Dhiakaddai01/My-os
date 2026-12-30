@@ -70,8 +70,21 @@
   body {
     margin: 0;
     padding: 0;
+    height: 100dvh;
+    width: 100vw;
     overflow: hidden;
+    overscroll-behavior: none;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
     background-color: #0f172a;
+  }
+
+  .pt-safe {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
   }
 
   .font-mono-tabular {

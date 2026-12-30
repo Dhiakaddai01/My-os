@@ -71,7 +71,7 @@ export const QuickSettings: React.FC = () => {
     <div className="fixed inset-0 z-[70]" onClick={() => setQuickSettingsOpen(false)}>
       <div
         onClick={(e) => e.stopPropagation()}
-        className="animate-flyout-down fixed top-12 end-3 w-[348px] max-w-[calc(100vw-24px)] rounded-[28px] ios-glass border border-white/45 dark:border-white/14 overflow-hidden text-slate-900 dark:text-slate-100"
+        className="animate-flyout-down fixed top-12 inset-x-3 sm:inset-x-auto sm:end-3 sm:w-[348px] max-h-[calc(100dvh-128px)] overflow-y-auto os-scroll rounded-[28px] ios-glass border border-white/45 dark:border-white/14 text-slate-900 dark:text-slate-100"
       >
         <div className="p-4 space-y-4">
           <div className="flex items-center justify-between px-1">

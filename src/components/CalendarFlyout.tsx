@@ -50,7 +50,7 @@ export const CalendarFlyout: React.FC = () => {
     <div className="fixed inset-0 z-[70]" onClick={() => setCalendarFlyoutOpen(false)}>
       <aside
         onClick={(e) => e.stopPropagation()}
-        className="animate-flyout-up fixed bottom-14 end-3 w-[340px] max-w-[calc(100vw-20px)] max-h-[calc(100vh-80px)] flex flex-col gap-2.5 text-slate-900 dark:text-slate-100"
+        className="animate-flyout-down fixed top-12 inset-x-3 sm:inset-x-auto sm:end-3 sm:w-[340px] max-h-[calc(100dvh-120px)] overflow-y-auto os-scroll flex flex-col gap-2.5 text-slate-900 dark:text-slate-100"
       >
         {/* Notifications Card */}
         <div className="rounded-2xl win-mica border border-slate-900/12 dark:border-white/12 shadow-2xl overflow-hidden flex flex-col max-h-56">

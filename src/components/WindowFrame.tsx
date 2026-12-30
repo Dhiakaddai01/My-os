@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Maximize2, Minimize2, Minus, Pin, PinOff, RotateCw, Waves, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Maximize2, Minimize2, Minus, Pin, PinOff, RotateCw, Waves, X } from 'lucide-react';
 import { SnapZone, WindowState } from '../types';
 import { useOS } from '../context/OSContext';
 import { useCustomApps } from '../context/CustomAppsContext';
@@ -11,6 +11,7 @@ import { useStrings } from '../i18n';
 import { AppIcon } from './AppIcon';
 import { CustomAppIcon } from './CustomAppIcon';
 import { WindowErrorBoundary } from './WindowErrorBoundary';
+import { useIsMobile } from '../hooks/useIsMobile';
 
 interface WindowFrameProps {
   win: WindowState;
@@ -44,6 +45,7 @@ export const WindowFrame: React.FC<WindowFrameProps> = ({
   const isPinnedTop = pinnedTopWindowIds.includes(win.id);
   const def = APP_REGISTRY[win.appId];
   const isRtl = settings.language === 'ar';
+  const isMobile = useIsMobile();
   const customApp = win.appId === 'customapp' ? getAppById(win.payload?.customAppId) : undefined;
 
   const frameRef = useRef<HTMLElement>(null);
@@ -80,7 +82,7 @@ export const WindowFrame: React.FC<WindowFrameProps> = ({
   const handleHeaderPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement).closest('button, select')) return;
     focusWindow(win.id);
-    if (win.isMaximized) return;
+    if (isMobile || win.isMaximized) return;
 
     e.currentTarget.setPointerCapture(e.pointerId);
     dragStateRef.current = {
@@ -170,17 +172,25 @@ export const WindowFrame: React.FC<WindowFrameProps> = ({
 
   const effectiveZ = isPinnedTop ? Math.max(win.zIndex, 44) : win.zIndex;
 
-  const frameStyle: React.CSSProperties = win.isMaximized
-    ? { top: TOP_SAFE_H + 4, left: 8, right: 8, bottom: TASKBAR_SAFE_H + 2, zIndex: effectiveZ }
-    : {
-        top: 0,
+  const frameStyle: React.CSSProperties = isMobile
+    ? {
+        top: 'calc(40px + env(safe-area-inset-top, 0px))',
         left: 0,
-        width: win.width,
-        height: win.height,
+        right: 0,
+        bottom: 'calc(76px + env(safe-area-inset-bottom, 0px))',
         zIndex: effectiveZ,
-        transform: `translate3d(${win.x + tx}px, ${win.y + ty}px, 0)`,
-        willChange: dragOffset ? 'transform' : 'auto',
-      };
+      }
+    : win.isMaximized
+      ? { top: TOP_SAFE_H + 4, left: 8, right: 8, bottom: TASKBAR_SAFE_H + 2, zIndex: effectiveZ }
+      : {
+          top: 0,
+          left: 0,
+          width: win.width,
+          height: win.height,
+          zIndex: effectiveZ,
+          transform: `translate3d(${win.x + tx}px, ${win.y + ty}px, 0)`,
+          willChange: dragOffset ? 'transform' : 'auto',
+        };
 
   const baseLabel = customApp
     ? getCustomAppDisplayName(customApp, settings.language)
@@ -199,7 +209,11 @@ export const WindowFrame: React.FC<WindowFrameProps> = ({
         if (!isActive) focusWindow(win.id);
       }}
       className={`animate-window-pop fixed flex flex-col overflow-hidden ios-window border ${
-        win.isMaximized ? 'rounded-[22px]' : 'rounded-[26px]'
+        isMobile
+          ? 'rounded-t-[20px] border-x-0 border-b-0'
+          : win.isMaximized
+            ? 'rounded-[22px]'
+            : 'rounded-[26px]'
       } ${
         isActive
           ? 'border-white/55 dark:border-white/18 shadow-2xl shadow-slate-950/32'
@@ -211,10 +225,24 @@ export const WindowFrame: React.FC<WindowFrameProps> = ({
         onPointerDown={handleHeaderPointerDown}
         onPointerMove={handleHeaderPointerMove}
         onPointerUp={handleHeaderPointerUp}
-        onDoubleClick={() => toggleMaximizeWindow(win.id)}
-        className="relative h-11 px-3.5 flex items-center justify-between gap-2 bg-slate-100/75 dark:bg-slate-900/65 backdrop-blur-xl border-b border-slate-900/8 dark:border-white/10 select-none shrink-0 touch-none cursor-grab active:cursor-grabbing"
+        onDoubleClick={() => {
+          if (!isMobile) toggleMaximizeWindow(win.id);
+        }}
+        className={`relative h-11 px-3 flex items-center justify-between gap-2 bg-slate-100/80 dark:bg-slate-900/75 backdrop-blur-xl border-b border-slate-900/8 dark:border-white/10 select-none shrink-0 ${
+          isMobile ? '' : 'touch-none cursor-grab active:cursor-grabbing'
+        }`}
       >
         <div className="flex items-center gap-2 min-w-0">
+          {isMobile && (
+            <button
+              type="button"
+              onClick={() => minimizeWindow(win.id)}
+              aria-label={isRtl ? 'العودة للرئيسية' : 'Back to Home'}
+              className="w-8 h-8 -ms-1 rounded-full flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-900/10 dark:hover:bg-white/12 cursor-pointer shrink-0"
+            >
+              {isRtl ? <ChevronRight className="w-5 h-5" /> : <ChevronLeft className="w-5 h-5" />}
+            </button>
+          )}
           {customApp ? (
             <CustomAppIcon icon={customApp.icon} color={customApp.color} size="sm" />
           ) : (
@@ -225,7 +253,7 @@ export const WindowFrame: React.FC<WindowFrameProps> = ({
           </h2>
         </div>
 
-        <div className="flex items-center gap-0.5 shrink-0">
+        <div className="flex items-center gap-1 shrink-0">
           {/* Move to Desktop */}
           <select
             value={win.workspaceId}
@@ -246,7 +274,7 @@ export const WindowFrame: React.FC<WindowFrameProps> = ({
             onClick={() => togglePinTopWindow(win.id)}
             title={isRtl ? 'تثبيت فوق الكل' : 'Always on Top'}
             aria-label="Always on Top"
-            className={`w-7 h-7 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+            className={`hidden sm:flex w-7 h-7 rounded-full items-center justify-center transition-colors cursor-pointer ${
               isPinnedTop
                 ? 'bg-indigo-500 text-white'
                 : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-900/8 dark:hover:bg-white/12'
@@ -287,14 +315,14 @@ export const WindowFrame: React.FC<WindowFrameProps> = ({
             onClick={() => minimizeWindow(win.id)}
             title={s.minimize}
             aria-label={s.minimize}
-            className="w-7 h-7 rounded-full flex items-center justify-center bg-amber-400/20 hover:bg-amber-400 text-amber-700 dark:text-amber-300 hover:text-white transition-colors cursor-pointer"
+            className="hidden sm:flex w-7 h-7 rounded-full items-center justify-center bg-amber-400/20 hover:bg-amber-400 text-amber-700 dark:text-amber-300 hover:text-white transition-colors cursor-pointer"
           >
             <Minus className="w-3 h-3" />
           </button>
 
-          {/* Maximize button with Snap Layouts Hover Picker */}
+          {/* Maximize button with Snap Layouts Hover Picker (Desktop only) */}
           <div
-            className="relative"
+            className="hidden sm:block relative"
             onMouseEnter={() => {
               if (snapTimerRef.current) window.clearTimeout(snapTimerRef.current);
               snapTimerRef.current = window.setTimeout(() => setShowSnapMenu(true), 280);
@@ -438,8 +466,8 @@ export const WindowFrame: React.FC<WindowFrameProps> = ({
         </WindowErrorBoundary>
       </div>
 
-      {/* Resize Handle */}
-      {!win.isMaximized && (
+      {/* Resize Handle (Desktop only) */}
+      {!isMobile && !win.isMaximized && (
         <div
           onPointerDown={handleResizePointerDown}
           onPointerMove={handleResizePointerMove}

@@ -16,6 +16,7 @@ import { useWin11 } from '../context/Win11Context';
 import { ALL_APP_IDS, APP_REGISTRY, getAppLabel } from '../engine/appRegistry';
 import { useStrings } from '../i18n';
 import { AppIcon } from './AppIcon';
+import { useIsMobile } from '../hooks/useIsMobile';
 
 export const Taskbar: React.FC = () => {
   const {
@@ -34,6 +35,7 @@ export const Taskbar: React.FC = () => {
   const win11 = useWin11();
   const s = useStrings(settings.language);
   const isAr = settings.language === 'ar';
+  const isMobile = useIsMobile();
 
   const [hoveredApp, setHoveredApp] = useState<AppId | null>(null);
   const [snapGroupsOpen, setSnapGroupsOpen] = useState(false);
@@ -115,7 +117,94 @@ export const Taskbar: React.FC = () => {
     setSnapGroupsOpen(false);
   };
 
-  const shouldHide = win11.autoHideTaskbar && !dockRevealed && !startOpen && !snapGroupsOpen;
+  const shouldHide = !isMobile && win11.autoHideTaskbar && !dockRevealed && !startOpen && !snapGroupsOpen;
+
+  if (isMobile) {
+    const mobileFavs: AppId[] = ['files', 'notes', 'factory', 'twin'];
+    const openExtras = visibleWindows
+      .map((w) => w.appId)
+      .filter((id) => !mobileFavs.includes(id));
+    const shownMobileApps = Array.from(new Set<AppId>([...mobileFavs, ...openExtras])).slice(0, 4);
+
+    return (
+      <div
+        className="fixed bottom-0 inset-x-0 z-50 flex justify-center px-3 pb-safe pointer-events-none select-none"
+        style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom, 0px))' }}
+      >
+        <nav
+          aria-label="Mobile Dock"
+          className="pointer-events-auto ios-dock h-[64px] w-full max-w-[420px] px-2 rounded-[26px] border border-white/45 dark:border-white/14 flex items-center justify-around gap-1"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              closeAllFlyouts();
+              if (!startOpen) setStartOpen(true);
+            }}
+            aria-label={s.start}
+            className={`w-11 h-11 rounded-[14px] flex items-center justify-center shrink-0 active:scale-95 transition-transform cursor-pointer ${
+              startOpen
+                ? 'bg-sky-500 text-white'
+                : 'bg-slate-900/8 dark:bg-white/12 text-slate-800 dark:text-slate-100'
+            }`}
+          >
+            <AppWindow className="w-5 h-5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              closeAllFlyouts();
+              setLauncherOpen(true);
+            }}
+            aria-label={s.search}
+            className="w-11 h-11 rounded-[14px] flex items-center justify-center shrink-0 bg-slate-900/8 dark:bg-white/12 text-slate-800 dark:text-slate-100 active:scale-95 transition-transform cursor-pointer"
+          >
+            <Search className="w-5 h-5" />
+          </button>
+
+          {shownMobileApps.map((appId) => {
+            const matching = visibleWindows.filter((w) => w.appId === appId);
+            const isOpen = matching.length > 0;
+            const isActive = matching.some((w) => w.id === activeWindowId && !w.isMinimized);
+            return (
+              <button
+                key={appId}
+                type="button"
+                onClick={(e) => handleAppClick(e, appId)}
+                aria-label={getAppLabel(appId, settings.language)}
+                className="relative w-12 h-12 flex items-center justify-center shrink-0 active:scale-90 transition-transform cursor-pointer"
+              >
+                <AppIcon appId={appId} size="md" />
+                {isOpen && (
+                  <span
+                    className={`absolute -bottom-0.5 h-1 rounded-full ${
+                      isActive ? 'w-2.5' : 'w-1 bg-slate-500/80 dark:bg-white/60'
+                    }`}
+                    style={isActive ? { backgroundColor: 'var(--os-accent)' } : undefined}
+                  />
+                )}
+              </button>
+            );
+          })}
+
+          <button
+            type="button"
+            onClick={handleShowDesktop}
+            aria-label={isAr ? 'الرئيسية' : 'Home'}
+            className="relative w-10 h-10 rounded-[12px] flex items-center justify-center shrink-0 text-slate-700 dark:text-slate-200 hover:bg-slate-900/10 dark:hover:bg-white/14 active:scale-95 cursor-pointer"
+          >
+            <Monitor className="w-5 h-5" />
+            {visibleWindows.length > 0 && (
+              <span className="absolute -top-0.5 -end-0.5 min-w-[16px] h-4 px-1 rounded-full bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[9px] font-bold flex items-center justify-center">
+                {visibleWindows.length}
+              </span>
+            )}
+          </button>
+        </nav>
+      </div>
+    );
+  }
 
   return (
     <div

@@ -83,7 +83,7 @@ export const StartMenu: React.FC = () => {
     <div className="fixed inset-0 z-[70]" onClick={() => setStartOpen(false)}>
       <div
         onClick={(e) => e.stopPropagation()}
-        className="animate-flyout-up fixed bottom-[82px] left-1/2 -translate-x-1/2 w-[min(600px,calc(100vw-20px))] max-h-[calc(100vh-140px)] flex flex-col rounded-[28px] ios-glass border border-white/45 dark:border-white/14 overflow-hidden text-slate-900 dark:text-slate-100"
+        className="animate-flyout-up fixed bottom-[76px] sm:bottom-[82px] inset-x-2 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[min(600px,calc(100vw-20px))] max-h-[calc(100dvh-132px)] flex flex-col rounded-[28px] ios-glass border border-white/45 dark:border-white/14 overflow-hidden text-slate-900 dark:text-slate-100"
       >
         {/* Search Bar */}
         <div className="p-5 pb-3">

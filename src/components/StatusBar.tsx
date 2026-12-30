@@ -98,7 +98,7 @@ export const StatusBar: React.FC = () => {
   return (
     <header
       aria-label="Status Bar"
-      className="fixed top-0 inset-x-0 z-[55] h-10 px-3 sm:px-4 ios-statusbar text-slate-900 dark:text-slate-100 flex items-center justify-between gap-2 select-none"
+      className="fixed top-0 inset-x-0 z-[55] pt-safe min-h-10 px-2.5 sm:px-4 ios-statusbar text-slate-900 dark:text-slate-100 flex items-center justify-between gap-1.5 sm:gap-2 select-none"
     >
       {/* Start: Clock & Date / Widgets */}
       <div className="flex items-center gap-1.5 min-w-0">
@@ -138,10 +138,10 @@ export const StatusBar: React.FC = () => {
           type="button"
           onClick={() => setIslandExpanded((prev) => !prev)}
           aria-label="Dynamic Island"
-          className={`ios-island text-white rounded-full flex items-center justify-center gap-2 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer whitespace-nowrap ${
+          className={`ios-island text-white rounded-full flex items-center justify-center gap-1.5 sm:gap-2 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer whitespace-nowrap ${
             islandExpanded
-              ? 'h-8 px-3.5 min-w-[230px]'
-              : 'h-7 px-3 min-w-[138px] hover:scale-[1.03]'
+              ? 'h-8 px-3 min-w-[180px] sm:min-w-[230px]'
+              : 'h-7 px-2.5 sm:px-3 min-w-[86px] sm:min-w-[138px] hover:scale-[1.03]'
           }`}
         >
           {!online ? (
@@ -151,7 +151,7 @@ export const StatusBar: React.FC = () => {
           ) : (
             <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
           )}
-          <span className="text-[11px] font-medium truncate max-w-[150px]">
+          <span className="text-[11px] font-medium truncate max-w-[88px] sm:max-w-[150px]">
             {activeWin
               ? getAppLabel(activeWin.appId, settings.language)
               : isAr
