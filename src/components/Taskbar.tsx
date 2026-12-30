@@ -1,17 +1,18 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
-  BellOff,
+  AppWindow,
+  Camera,
   LayoutGrid,
-  LayoutPanelLeft,
-  Moon,
+  Monitor,
+  Plus,
   Search,
-  SlidersHorizontal,
-  Sun,
-  Volume2,
-  VolumeX,
+  Smile,
+  StickyNote,
+  Trash2,
 } from 'lucide-react';
-import { AppId, Language } from '../types';
+import { AppId } from '../types';
 import { useOS } from '../context/OSContext';
+import { useWin11 } from '../context/Win11Context';
 import { ALL_APP_IDS, APP_REGISTRY, getAppLabel } from '../engine/appRegistry';
 import { useStrings } from '../i18n';
 import { AppIcon } from './AppIcon';
@@ -19,36 +20,27 @@ import { AppIcon } from './AppIcon';
 export const Taskbar: React.FC = () => {
   const {
     settings,
-    updateSettings,
     visibleWindows,
     activeWindowId,
     openApp,
     focusWindow,
     minimizeWindow,
+    applyWindowRect,
     closeAllFlyouts,
     startOpen,
     setStartOpen,
-    quickSettingsOpen,
-    setQuickSettingsOpen,
-    calendarFlyoutOpen,
-    setCalendarFlyoutOpen,
-    taskViewOpen,
-    setTaskViewOpen,
-    widgetsOpen,
-    setWidgetsOpen,
     setLauncherOpen,
-    notifications,
   } = useOS();
+  const win11 = useWin11();
   const s = useStrings(settings.language);
-  const [now, setNow] = useState(() => new Date());
+  const isAr = settings.language === 'ar';
 
-  useEffect(() => {
-    const t = window.setInterval(() => setNow(new Date()), 10000);
-    return () => window.clearInterval(t);
-  }, []);
+  const [hoveredApp, setHoveredApp] = useState<AppId | null>(null);
+  const [snapGroupsOpen, setSnapGroupsOpen] = useState(false);
+  const [newGroupName, setNewGroupName] = useState('');
+  const [dockRevealed, setDockRevealed] = useState(false);
 
-  // Show pinned taskbar apps + any currently open unpinned apps in active desktop
-  const taskbarApps = useMemo(() => {
+  const dockApps = useMemo(() => {
     const pinned = ALL_APP_IDS.filter((id) => APP_REGISTRY[id].showInTaskbar);
     const openExtras = visibleWindows
       .map((w) => w.appId)
@@ -56,36 +48,19 @@ export const Taskbar: React.FC = () => {
     return Array.from(new Set<AppId>([...pinned, ...openExtras]));
   }, [visibleWindows]);
 
-  const unreadCount = notifications.filter((n) => !n.read).length;
-
-  const locale =
-    settings.language === 'ar'
-      ? 'ar-SA-u-nu-latn'
-      : settings.language === 'fr'
-        ? 'fr-FR'
-        : 'en-US';
-  const timeStr = now.toLocaleTimeString(locale, {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  });
-  const dateStr = now.toLocaleDateString(locale, {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-  });
-
   const handleAppClick = (e: React.MouseEvent, appId: AppId) => {
     closeAllFlyouts();
+    setSnapGroupsOpen(false);
     if (e.shiftKey && APP_REGISTRY[appId].allowMultiInstance) {
       openApp(appId, undefined, true);
       return;
     }
-    const win = visibleWindows.find((w) => w.appId === appId);
-    if (!win) {
+    const matching = visibleWindows.filter((w) => w.appId === appId);
+    if (matching.length === 0) {
       openApp(appId);
       return;
     }
+    const win = matching[0];
     if (win.isMinimized) {
       focusWindow(win.id);
       return;
@@ -97,67 +72,197 @@ export const Taskbar: React.FC = () => {
     focusWindow(win.id);
   };
 
-  const cycleLanguage = () => {
-    const order: Language[] = ['ar', 'en', 'fr'];
-    const next = order[(order.indexOf(settings.language) + 1) % order.length];
-    updateSettings({ language: next });
+  const handleShowDesktop = () => {
+    const nonMin = visibleWindows.filter((w) => !w.isMinimized);
+    if (nonMin.length > 0) {
+      win11.setShowDesktopHiddenIds(nonMin.map((w) => w.id));
+      nonMin.forEach((w) => minimizeWindow(w.id));
+    } else if (win11.showDesktopHiddenIds.length > 0) {
+      win11.showDesktopHiddenIds.forEach((id) => focusWindow(id));
+      win11.setShowDesktopHiddenIds([]);
+    }
   };
 
-  const toggleFlyout = (setter: React.Dispatch<React.SetStateAction<boolean>>, current: boolean) => {
-    closeAllFlyouts();
-    if (!current) setter(true);
+  const handleSaveCurrentGroup = () => {
+    const open = visibleWindows.filter((w) => !w.isMinimized);
+    if (open.length === 0) return;
+    win11.saveSnapGroup(
+      newGroupName || (isAr ? `مجموعة (${open.length})` : `Group (${open.length})`),
+      open.map((w) => ({
+        appId: w.appId,
+        x: w.x,
+        y: w.y,
+        width: w.width,
+        height: w.height,
+        isMaximized: w.isMaximized,
+      }))
+    );
+    setNewGroupName('');
   };
+
+  const handleRestoreGroup = (groupId: string) => {
+    const grp = win11.snapGroups.find((g) => g.id === groupId);
+    if (!grp) return;
+    grp.windows.forEach((gw) => {
+      const existing = visibleWindows.find((w) => w.appId === gw.appId);
+      if (existing) {
+        applyWindowRect(existing.id, gw.x, gw.y, gw.width, gw.height, gw.isMaximized);
+        focusWindow(existing.id);
+      } else {
+        openApp(gw.appId);
+      }
+    });
+    setSnapGroupsOpen(false);
+  };
+
+  const shouldHide = win11.autoHideTaskbar && !dockRevealed && !startOpen && !snapGroupsOpen;
 
   return (
-    <footer
-      aria-label="Taskbar"
-      className="fixed bottom-0 inset-x-0 z-50 h-12 px-2 sm:px-3 win-taskbar border-t border-slate-900/10 dark:border-white/10 text-slate-900 dark:text-slate-100 flex items-center justify-between gap-2 select-none"
+    <div
+      className="fixed bottom-0 inset-x-0 z-50 flex flex-col items-center justify-end pb-2.5 px-2.5 pointer-events-none select-none"
+      onMouseEnter={() => setDockRevealed(true)}
+      onMouseLeave={() => {
+        setDockRevealed(false);
+        setHoveredApp(null);
+      }}
     >
-      {/* Left/Start Utility: Widgets button */}
-      <div className="hidden sm:flex items-center gap-1 shrink-0 min-w-[120px]">
-        <button
-          type="button"
-          onClick={() => toggleFlyout(setWidgetsOpen, widgetsOpen)}
-          title={s.widgets}
-          aria-label={s.widgets}
-          className={`h-9 px-2.5 rounded-lg flex items-center gap-1.5 text-xs font-medium transition-colors cursor-pointer ${
-            widgetsOpen
-              ? 'bg-slate-900/10 dark:bg-white/15'
-              : 'hover:bg-slate-900/8 dark:hover:bg-white/10'
-          }`}
-        >
-          <LayoutPanelLeft className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-          <span className="hidden md:inline text-slate-700 dark:text-slate-200">{s.widgets}</span>
-        </button>
-      </div>
+      {/* Invisible edge hover sensor when auto-hide enabled */}
+      {shouldHide && <div className="pointer-events-auto fixed bottom-0 inset-x-0 h-3" />}
 
-      {/* Center / Start-Aligned Main Icons */}
-      <div
-        className={`flex items-center gap-1 overflow-x-auto max-w-full ${
-          settings.taskbarAlign === 'center' ? 'mx-auto' : 'flex-1 justify-start'
+      {/* Snap Groups Popover (#1) */}
+      {snapGroupsOpen && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="pointer-events-auto mb-2 w-72 rounded-[22px] ios-glass border border-white/45 dark:border-white/14 p-3 shadow-2xl text-xs text-slate-900 dark:text-slate-100 space-y-2.5"
+        >
+          <div className="font-semibold flex items-center justify-between">
+            <span className="flex items-center gap-1.5">
+              <LayoutGrid className="w-3.5 h-3.5 text-sky-500" />
+              <span>{isAr ? 'مجموعات الالتصاق' : 'Snap Groups'}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setSnapGroupsOpen(false)}
+              className="text-[10px] text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+            >
+              {isAr ? 'إغلاق' : 'Close'}
+            </button>
+          </div>
+          <div className="flex gap-1.5">
+            <input
+              type="text"
+              value={newGroupName}
+              onChange={(e) => setNewGroupName(e.target.value)}
+              placeholder={isAr ? 'اسم المجموعة...' : 'Group name...'}
+              className="flex-1 h-7 px-2.5 rounded-lg text-[11px] bg-white/80 dark:bg-slate-900/70 border border-slate-200 dark:border-white/10 outline-none"
+            />
+            <button
+              type="button"
+              onClick={handleSaveCurrentGroup}
+              className="h-7 px-2.5 rounded-lg text-[11px] font-semibold bg-sky-600 text-white flex items-center gap-1 cursor-pointer"
+            >
+              <Plus className="w-3 h-3" />
+              <span>{isAr ? 'حفظ' : 'Save'}</span>
+            </button>
+          </div>
+          {win11.snapGroups.length === 0 ? (
+            <p className="text-[11px] text-slate-500 text-center py-2">
+              {isAr ? 'احفظ ترتيب النوافذ المفتوحة للرجوع إليه فوراً.' : 'Save current window layout for 1-click restore.'}
+            </p>
+          ) : (
+            <div className="space-y-1 max-h-40 overflow-y-auto os-scroll">
+              {win11.snapGroups.map((g) => (
+                <div
+                  key={g.id}
+                  className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white/60 dark:bg-white/8"
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleRestoreGroup(g.id)}
+                    className="flex-1 text-start truncate font-medium cursor-pointer"
+                  >
+                    {g.name} <span className="text-[10px] text-slate-500">({g.windows.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => win11.deleteSnapGroup(g.id)}
+                    className="text-rose-500 hover:opacity-80 cursor-pointer"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Live Hover Preview Thumbnail Card (#2) */}
+      {hoveredApp && visibleWindows.some((w) => w.appId === hoveredApp) && !snapGroupsOpen && (
+        <div className="pointer-events-auto mb-2 px-3 py-2 rounded-2xl ios-glass border border-white/45 dark:border-white/14 shadow-xl flex items-center gap-2 text-slate-900 dark:text-slate-100">
+          {visibleWindows
+            .filter((w) => w.appId === hoveredApp)
+            .slice(0, 3)
+            .map((win) => (
+              <button
+                key={win.id}
+                type="button"
+                onClick={() => {
+                  focusWindow(win.id);
+                  setHoveredApp(null);
+                }}
+                className="w-36 p-2 rounded-xl bg-white/75 dark:bg-slate-900/70 hover:bg-white dark:hover:bg-slate-800 border border-slate-200/80 dark:border-white/10 text-start cursor-pointer"
+              >
+                <div className="flex items-center gap-1.5 text-[10px] font-semibold truncate">
+                  <AppIcon appId={win.appId} size="sm" />
+                  <span className="truncate">
+                    {getAppLabel(win.appId, settings.language)}
+                    {win.instanceNumber > 1 ? ` #${win.instanceNumber}` : ''}
+                  </span>
+                </div>
+                <div className="mt-1.5 h-10 rounded-lg bg-slate-900/10 dark:bg-white/6 flex items-center justify-center text-[10px] font-mono text-slate-500">
+                  {win.isMinimized
+                    ? isAr
+                      ? 'مصغّرة'
+                      : 'Minimized'
+                    : win.isMaximized
+                      ? isAr
+                        ? 'ملء الشاشة'
+                        : 'Maximized'
+                      : `${Math.round(win.width)}×${Math.round(win.height)}`}
+                </div>
+              </button>
+            ))}
+        </div>
+      )}
+
+      {/* Main Dock */}
+      <nav
+        aria-label="Floating Dock"
+        className={`pointer-events-auto ios-dock h-[64px] max-w-[calc(100vw-20px)] px-2.5 rounded-[26px] border border-white/45 dark:border-white/14 flex items-center gap-1 overflow-x-auto transition-all duration-200 ${
+          shouldHide ? 'translate-y-[74px] opacity-20' : 'translate-y-0 opacity-100'
         }`}
       >
-        {/* Windows 11 4-pane Start button */}
+        {/* Start / App Library */}
         <button
           type="button"
-          onClick={() => toggleFlyout(setStartOpen, startOpen)}
+          onClick={() => {
+            closeAllFlyouts();
+            setSnapGroupsOpen(false);
+            if (!startOpen) setStartOpen(true);
+          }}
           title={s.start}
           aria-label={s.start}
-          className={`h-10 w-10 rounded-lg flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+          className={`w-10 h-10 rounded-[13px] flex items-center justify-center shrink-0 transition-transform duration-200 hover:-translate-y-1 cursor-pointer ${
             startOpen
-              ? 'bg-slate-900/12 dark:bg-white/16'
-              : 'hover:bg-slate-900/8 dark:hover:bg-white/10'
+              ? 'bg-slate-900/14 dark:bg-white/20 text-slate-900 dark:text-white'
+              : 'bg-slate-900/6 dark:bg-white/10 text-slate-800 dark:text-slate-100 hover:bg-slate-900/12 dark:hover:bg-white/16'
           }`}
         >
-          <svg viewBox="0 0 24 24" className="w-5 h-5" aria-hidden="true">
-            <rect x="2" y="2" width="9" height="9" rx="1.4" fill="#0078d4" />
-            <rect x="13" y="2" width="9" height="9" rx="1.4" fill="#0078d4" />
-            <rect x="2" y="13" width="9" height="9" rx="1.4" fill="#0078d4" />
-            <rect x="13" y="13" width="9" height="9" rx="1.4" fill="#0078d4" />
-          </svg>
+          <AppWindow className="w-[18px] h-[18px]" />
         </button>
 
-        {/* Search */}
+        {/* Search (#22) */}
         <button
           type="button"
           onClick={() => {
@@ -166,31 +271,30 @@ export const Taskbar: React.FC = () => {
           }}
           title={`${s.search} (Ctrl+K)`}
           aria-label={s.search}
-          className="h-10 px-2.5 lg:px-3 rounded-lg flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 bg-white/55 dark:bg-white/8 hover:bg-white/80 dark:hover:bg-white/14 border border-slate-900/8 dark:border-white/10 transition-colors cursor-pointer shrink-0"
+          className="hidden sm:flex w-10 h-10 rounded-[13px] items-center justify-center shrink-0 bg-slate-900/6 dark:bg-white/10 text-slate-800 dark:text-slate-100 hover:bg-slate-900/12 dark:hover:bg-white/16 cursor-pointer"
         >
-          <Search className="w-4 h-4" />
-          <span className="hidden lg:inline">{s.search}</span>
+          <Search className="w-[18px] h-[18px]" />
         </button>
 
-        {/* Task View (Virtual Desktops) */}
+        {/* Snap Groups (#1) */}
         <button
           type="button"
-          onClick={() => toggleFlyout(setTaskViewOpen, taskViewOpen)}
-          title={s.taskView}
-          aria-label={s.taskView}
-          className={`h-10 w-10 rounded-lg flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
-            taskViewOpen
-              ? 'bg-slate-900/12 dark:bg-white/16'
-              : 'hover:bg-slate-900/8 dark:hover:bg-white/10'
+          onClick={() => setSnapGroupsOpen((p) => !p)}
+          title={isAr ? 'مجموعات الالتصاق' : 'Snap Groups'}
+          aria-label="Snap Groups"
+          className={`hidden md:flex w-9 h-9 rounded-[12px] items-center justify-center shrink-0 cursor-pointer ${
+            snapGroupsOpen
+              ? 'bg-sky-500/20 text-sky-600 dark:text-sky-300'
+              : 'text-slate-700 dark:text-slate-200 hover:bg-slate-900/10 dark:hover:bg-white/14'
           }`}
         >
-          <LayoutGrid className="w-4 h-4 text-slate-700 dark:text-slate-200" />
+          <LayoutGrid className="w-4 h-4" />
         </button>
 
-        <span className="h-5 w-px bg-slate-900/10 dark:bg-white/10 mx-0.5 shrink-0" aria-hidden="true" />
+        <span aria-hidden="true" className="h-7 w-px bg-slate-900/12 dark:bg-white/15 mx-0.5 shrink-0" />
 
-        {/* Pinned & Running Apps */}
-        {taskbarApps.map((appId) => {
+        {/* Pinned & Running Apps with Grouped Count Badges (#6) */}
+        {dockApps.map((appId) => {
           const matching = visibleWindows.filter((w) => w.appId === appId);
           const isOpen = matching.length > 0;
           const isActive = matching.some((w) => w.id === activeWindowId && !w.isMinimized);
@@ -200,20 +304,22 @@ export const Taskbar: React.FC = () => {
             <button
               key={appId}
               type="button"
+              onMouseEnter={() => setHoveredApp(appId)}
               onClick={(e) => handleAppClick(e, appId)}
               title={APP_REGISTRY[appId].allowMultiInstance ? `${label} (Shift+Click)` : label}
               aria-label={label}
-              className={`group relative h-10 w-10 rounded-lg flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
-                isActive
-                  ? 'bg-slate-900/10 dark:bg-white/14'
-                  : 'hover:bg-slate-900/8 dark:hover:bg-white/10'
-              }`}
+              className="group relative h-12 w-11 flex items-center justify-center shrink-0 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-1.5 hover:scale-110 active:scale-95 cursor-pointer"
             >
               <AppIcon appId={appId} size="md" />
+              {matching.length > 1 && (
+                <span className="absolute -top-0.5 -end-0.5 min-w-[16px] h-4 px-1 rounded-full bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[9px] font-bold flex items-center justify-center shadow">
+                  {matching.length}
+                </span>
+              )}
               {isOpen && (
                 <span
-                  className={`absolute bottom-0.5 h-0.5 rounded-full transition-all duration-150 ${
-                    isActive ? 'w-4' : 'w-1.5 bg-slate-500 dark:bg-slate-400'
+                  className={`absolute -bottom-0.5 h-1 rounded-full transition-all duration-200 ${
+                    isActive ? 'w-2.5' : 'w-1 bg-slate-600/75 dark:bg-white/60'
                   }`}
                   style={isActive ? { backgroundColor: 'var(--os-accent)' } : undefined}
                 />
@@ -221,66 +327,44 @@ export const Taskbar: React.FC = () => {
             </button>
           );
         })}
-      </div>
 
-      {/* System Tray */}
-      <div className="flex items-center gap-0.5 shrink-0">
-        {/* Language Toggle */}
+        <span aria-hidden="true" className="hidden sm:block h-7 w-px bg-slate-900/12 dark:bg-white/15 mx-0.5 shrink-0" />
+
+        {/* Quick Productivity Tools: Sticky Notes (#24), Snipping (#23), Emoji (#30), Show Desktop (#3) */}
         <button
           type="button"
-          onClick={cycleLanguage}
-          title={s.toggleLang}
-          className="hidden sm:flex h-9 px-2 rounded-lg items-center text-[11px] font-semibold uppercase hover:bg-slate-900/8 dark:hover:bg-white/10 cursor-pointer transition-colors"
+          onClick={() => win11.addStickyNote('amber')}
+          title={isAr ? 'ملاحظة لاصقة جديدة' : 'New Sticky Note'}
+          className="hidden sm:flex w-8 h-8 rounded-[10px] items-center justify-center text-amber-600 dark:text-amber-300 hover:bg-slate-900/10 dark:hover:bg-white/12 cursor-pointer shrink-0"
         >
-          {settings.language}
+          <StickyNote className="w-4 h-4" />
         </button>
-
-        {/* Quick Settings / Control Center Trigger */}
         <button
           type="button"
-          onClick={() => toggleFlyout(setQuickSettingsOpen, quickSettingsOpen)}
-          title={s.quickSettings}
-          aria-label={s.quickSettings}
-          className={`h-9 px-2 rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer ${
-            quickSettingsOpen
-              ? 'bg-slate-900/12 dark:bg-white/16'
-              : 'hover:bg-slate-900/8 dark:hover:bg-white/10'
-          }`}
+          onClick={() => win11.setSnippingOpen(true)}
+          title={isAr ? 'أداة قص الشاشة' : 'Snipping Tool'}
+          className="hidden sm:flex w-8 h-8 rounded-[10px] items-center justify-center text-sky-600 dark:text-sky-300 hover:bg-slate-900/10 dark:hover:bg-white/12 cursor-pointer shrink-0"
         >
-          {settings.theme === 'dark' ? (
-            <Moon className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300" />
-          ) : (
-            <Sun className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300" />
-          )}
-          {settings.muted ? (
-            <VolumeX className="w-3.5 h-3.5 text-rose-500" />
-          ) : (
-            <Volume2 className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300" />
-          )}
-          {settings.dnd && <BellOff className="w-3.5 h-3.5 text-amber-500" />}
-          <SlidersHorizontal className="w-3 h-3 text-slate-500 hidden md:block" />
+          <Camera className="w-4 h-4" />
         </button>
-
-        {/* Clock & Calendar / Notifications Trigger */}
         <button
           type="button"
-          onClick={() => toggleFlyout(setCalendarFlyoutOpen, calendarFlyoutOpen)}
-          aria-label={s.notifications}
-          className={`relative h-9 px-2.5 rounded-lg flex flex-col items-end justify-center leading-tight transition-colors cursor-pointer ${
-            calendarFlyoutOpen
-              ? 'bg-slate-900/12 dark:bg-white/16'
-              : 'hover:bg-slate-900/8 dark:hover:bg-white/10'
-          }`}
+          onClick={() => win11.setEmojiOpen((p) => !p)}
+          title={isAr ? 'منتقي الرموز (Ctrl+.)' : 'Emoji Picker (Ctrl+.)'}
+          className="hidden sm:flex w-8 h-8 rounded-[10px] items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-900/10 dark:hover:bg-white/12 cursor-pointer shrink-0"
         >
-          <span className="text-[11px] font-medium font-mono-tabular">{timeStr}</span>
-          <span className="hidden sm:inline text-[10px] text-slate-600 dark:text-slate-400 font-mono-tabular">
-            {dateStr}
-          </span>
-          {unreadCount > 0 && (
-            <span className="w-2 h-2 rounded-full bg-rose-500 absolute top-1 start-1" />
-          )}
+          <Smile className="w-4 h-4" />
         </button>
-      </div>
-    </footer>
+        <button
+          type="button"
+          onClick={handleShowDesktop}
+          title={isAr ? 'إظهار سطح المكتب' : 'Show Desktop'}
+          aria-label="Show Desktop"
+          className="w-8 h-8 rounded-[10px] flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-900/10 dark:hover:bg-white/12 cursor-pointer shrink-0"
+        >
+          <Monitor className="w-4 h-4" />
+        </button>
+      </nav>
+    </div>
   );
 };

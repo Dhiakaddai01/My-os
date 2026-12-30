@@ -10,8 +10,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
 const IS_PROD = process.env.NODE_ENV === 'production';
 
-type AllowedModel = 'gemini-3.5-flash-lite' | 'gemini-helium' | 'gemini-4-hydrogen';
-type ThinkingLevel = 'low' | 'medium' | 'high';
+type AllowedModel = 'gemini-3.5-flash-lite';
 
 const MODEL_CATALOG: Array<{
   id: AllowedModel;
@@ -23,32 +22,13 @@ const MODEL_CATALOG: Array<{
 }> = [
   {
     id: 'gemini-3.5-flash-lite',
-    labelAr: 'سريع وخفيف (Flash Lite)',
-    labelEn: 'Fast & Lite (3.5 Flash Lite)',
+    labelAr: 'Gemini 3.5 Flash Lite (النموذج الوحيد)',
+    labelEn: 'Gemini 3.5 Flash Lite (Only Model)',
     tier: 'fast',
-    bestForAr: 'الأوامر السريعة، الترجمة، التلخيص القصير، وتقليل الاستهلاك.',
-    bestForEn: 'Quick commands, translation, short summaries, lowest latency.',
-  },
-  {
-    id: 'gemini-helium',
-    labelAr: 'متوازن ذكي (Helium)',
-    labelEn: 'Balanced (Gemini Helium)',
-    tier: 'balanced',
-    bestForAr: 'المحادثة اليومية، الكتابة بأسلوبك، وإدارة الملفات والمهام.',
-    bestForEn: 'Everyday chat, persona writing, managing files and tasks.',
-  },
-  {
-    id: 'gemini-4-hydrogen',
-    labelAr: 'عميق للتخطيط (4 Hydrogen)',
-    labelEn: 'Deep Planning (4 Hydrogen)',
-    tier: 'deep',
-    bestForAr: 'التخطيط متعدد الخطوات، القرارات المعقدة، وتنظيم المشاريع.',
-    bestForEn: 'Multi-step planning, complex decisions, project orchestration.',
+    bestForAr: 'سريع وخفيف ومعتمد للمحادثة والوكيل وطبيب النظام ومصنع التطبيقات.',
+    bestForEn: 'Fast, lightweight model used for chat, agent, System Doctor, and App Factory.',
   },
 ];
-
-const ALLOWED_MODELS = new Set<string>(MODEL_CATALOG.map((m) => m.id));
-const ALLOWED_THINKING = new Set<string>(['low', 'medium', 'high']);
 
 function getAIClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
@@ -59,29 +39,11 @@ function getAIClient(): GoogleGenAI | null {
   });
 }
 
-function selectModel(requested: unknown, prompt: string, mode: 'chat' | 'agent' | 'transform'): AllowedModel {
-  if (typeof requested === 'string' && ALLOWED_MODELS.has(requested)) {
-    return requested as AllowedModel;
-  }
-  const len = prompt.length;
-  const complexKeywords = /خط[ةط]|تحليل|قارن|برمج|استراتيج|مشروع|معماري|plan|analy|compar|architect|strategy|roadmap|schedule|جدول/i;
-  if (mode === 'agent' && (len > 140 || complexKeywords.test(prompt))) {
-    return 'gemini-4-hydrogen';
-  }
-  if (mode === 'transform' && len < 600 && !complexKeywords.test(prompt)) {
-    return 'gemini-3.5-flash-lite';
-  }
-  if (complexKeywords.test(prompt) || len > 900) {
-    return 'gemini-4-hydrogen';
-  }
-  return 'gemini-helium';
+function selectModel(): AllowedModel {
+  return 'gemini-3.5-flash-lite';
 }
 
-function normalizeThinking(requested: unknown, model: AllowedModel): ThinkingLevel | undefined {
-  if (model === 'gemini-3.5-flash-lite') return undefined;
-  if (typeof requested === 'string' && ALLOWED_THINKING.has(requested)) {
-    return requested as ThinkingLevel;
-  }
+function normalizeThinking(): undefined {
   return undefined;
 }
 
@@ -177,8 +139,8 @@ app.post('/api/ai/stream', rateLimit, async (req: Request, res: Response) => {
     return;
   }
 
-  const model = selectModel(req.body?.model, prompt, 'chat');
-  const thinkingLevel = normalizeThinking(req.body?.thinkingLevel, model);
+  const model = selectModel();
+  const thinkingLevel = normalizeThinking();
 
   res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -186,8 +148,10 @@ app.post('/api/ai/stream', rateLimit, async (req: Request, res: Response) => {
   res.flushHeaders?.();
 
   let aborted = false;
-  req.on('close', () => {
-    aborted = true;
+  res.on('close', () => {
+    if (!res.writableEnded) {
+      aborted = true;
+    }
   });
 
   const sendEvent = (event: string, data: unknown) => {
@@ -217,14 +181,28 @@ app.post('/api/ai/stream', rateLimit, async (req: Request, res: Response) => {
       store: false,
     });
 
+    let emittedChars = 0;
     for await (const event of stream) {
       if (aborted) break;
-      if (event.event_type === 'step.delta' && event.delta.type === 'text' && event.delta.text) {
+      if (
+        event.event_type === 'step.delta' &&
+        event.delta &&
+        event.delta.type === 'text' &&
+        event.delta.text
+      ) {
+        emittedChars += event.delta.text.length;
         sendEvent('delta', { text: event.delta.text });
       }
     }
 
-    sendEvent('done', { model });
+    if (!aborted && emittedChars === 0) {
+      sendEvent('error', {
+        error: 'لم يُرجع النموذج أي نص لهذه الرسالة. حاول إعادة الإرسال أو اختر نموذجاً آخر.',
+        status: 502,
+      });
+    } else {
+      sendEvent('done', { model, chars: emittedChars });
+    }
   } catch (err) {
     const info = extractApiError(err);
     sendEvent('error', { error: info.message, status: info.status });
@@ -288,8 +266,8 @@ app.post('/api/ai/agent', rateLimit, async (req: Request, res: Response) => {
     return;
   }
 
-  const model = selectModel(req.body?.model, prompt, 'agent');
-  const thinkingLevel = normalizeThinking(req.body?.thinkingLevel, model);
+  const model = selectModel();
+  const thinkingLevel = normalizeThinking();
 
   try {
     const interaction = await withRetry(() =>
@@ -342,7 +320,7 @@ app.post('/api/ai/transform', rateLimit, async (req: Request, res: Response) => 
   }
 
   const text = clampString(req.body?.text, 16_000);
-  const task = clampString(req.body?.task, 120);
+  const task = clampString(req.body?.task, 1200);
   const systemInstruction = clampString(req.body?.systemInstruction, 8000);
 
   if (!text || !task) {
@@ -350,7 +328,7 @@ app.post('/api/ai/transform', rateLimit, async (req: Request, res: Response) => 
     return;
   }
 
-  const model = selectModel(req.body?.model, text, 'transform');
+  const model = selectModel();
 
   try {
     const interaction = await withRetry(() =>
@@ -365,6 +343,145 @@ app.post('/api/ai/transform', rateLimit, async (req: Request, res: Response) => 
     res.json({
       model,
       output: interaction.output_text?.trim() || '',
+    });
+  } catch (err) {
+    const info = extractApiError(err);
+    res.status(info.status).json({ error: info.message });
+  }
+});
+
+const BUILD_APP_SCHEMA = {
+  type: 'object',
+  properties: {
+    nameAr: { type: 'string', description: 'Short Arabic app name (2-4 words).' },
+    nameEn: { type: 'string', description: 'Short English app name (2-4 words).' },
+    descriptionAr: { type: 'string', description: 'Concise Arabic description (1 sentence).' },
+    descriptionEn: { type: 'string', description: 'Concise English description (1 sentence).' },
+    icon: {
+      type: 'string',
+      description: 'One of: wallet, calculator, check, chart, book, timer, music, star, sparkle, heart, globe, tool, code, calendar, map',
+    },
+    color: {
+      type: 'string',
+      description: 'One of: blue, emerald, indigo, rose, amber, cyan, violet, slate',
+    },
+    permissions: {
+      type: 'array',
+      items: { type: 'string' },
+      description: 'Subset of: storage, notify, tasks, notes',
+    },
+    changelog: { type: 'string', description: 'Short note describing what was built or fixed.' },
+    html: {
+      type: 'string',
+      description: 'Complete self-contained HTML document (<!doctype html>...</html>) with inline CSS and JS, zero external CDNs, responsive, supporting RTL/LTR and light/dark CSS vars (--bg, --surface, --fg, --muted, --border, --accent). Uses window.myos.storage.get(key)/set(key,val), window.myos.notify(title,body), window.myos.addTask(title,priority), window.myos.createNote(name,content).',
+    },
+  },
+  required: ['nameAr', 'nameEn', 'descriptionAr', 'descriptionEn', 'icon', 'color', 'permissions', 'changelog', 'html'],
+};
+
+app.post('/api/ai/build-app', rateLimit, async (req: Request, res: Response) => {
+  const ai = getAIClient();
+  if (!ai) {
+    res.status(503).json({
+      error: 'مفتاح GEMINI_API_KEY غير مهيّأ على الخادم. أضفه من إعدادات منصة AI Studio (Settings > Secrets).',
+    });
+    return;
+  }
+
+  const modeRaw = req.body?.mode;
+  const mode = modeRaw === 'update' || modeRaw === 'repair' ? modeRaw : 'create';
+  const prompt = clampString(req.body?.prompt, 6000);
+  const currentHtml = clampString(req.body?.currentHtml, 60_000);
+  const errorLog = clampString(req.body?.errorLog, 4000);
+  const lang = req.body?.language === 'en' ? 'en' : req.body?.language === 'fr' ? 'fr' : 'ar';
+
+  if (mode === 'create' && !prompt) {
+    res.status(400).json({ error: 'اكتب وصف التطبيق المطلوب إنشاؤه.' });
+    return;
+  }
+  if ((mode === 'update' || mode === 'repair') && !currentHtml) {
+    res.status(400).json({ error: 'كود التطبيق الحالي غير متوفر للتعديل أو الإصلاح.' });
+    return;
+  }
+
+  const model = selectModel();
+  const systemInstruction = `You are My-os App Factory. You build complete, polished, crash-free, self-contained HTML5 mini-apps that run inside a strictly sandboxed iframe (allow-scripts allow-forms allow-downloads; NO allow-same-origin).
+Rules:
+1. ZERO external CDN links, fonts, images, or remote scripts (must work offline).
+2. NEVER access window.localStorage, window.sessionStorage, document.cookie, window.parent.document, or fetch() to external domains.
+3. ALWAYS use the injected async SDK:
+   - await window.myos.storage.get(key, fallback)
+   - await window.myos.storage.set(key, value)
+   - window.myos.notify(title, body)
+   - window.myos.addTask(title, priority) // priority: 'high' | 'medium' | 'low'
+   - window.myos.createNote(name, content)
+4. Use clean modern CSS inspired by iOS 27 Liquid Glass with these injected CSS variables:
+   var(--bg), var(--surface), var(--fg), var(--muted), var(--border), var(--accent).
+   Support both light and dark modes automatically via these variables.
+5. Respect RTL/LTR (the parent sets dir="rtl" or dir="ltr" on <html>).
+6. Use safe DOM creation (textContent / createElement) whenever rendering user-entered strings. Never use innerHTML with unsanitized user data.
+7. Wrap async calls and JSON parsing cleanly in try/catch so no uncaught errors happen.
+8. Make the UI responsive, clean, spacious, with crisp typography and working interactive controls. Default UI language: ${lang === 'ar' ? 'Arabic' : lang === 'fr' ? 'French' : 'English'}.`;
+
+  let userInput = '';
+  if (mode === 'create') {
+    userInput = `Create a complete My-os app based on this request:\n${prompt}`;
+  } else if (mode === 'update') {
+    userInput = `Update this existing My-os app according to the user's request. Keep existing storage keys intact so user data is preserved.\n\n[Update Request]\n${prompt}\n\n[Current HTML]\n${currentHtml}`;
+  } else {
+    userInput = `Repair this My-os app. Fix all runtime/syntax errors cleanly while preserving all features and storage keys.\n\n[Captured Error Log]\n${errorLog || 'Static validation issue or user requested full check & hardening.'}\n\n[User Notes]\n${prompt || 'Fix all errors and make the app resilient.'}\n\n[Current HTML]\n${currentHtml}`;
+  }
+
+  try {
+    const interaction = await withRetry(() =>
+      ai.interactions.create({
+        model,
+        input: userInput,
+        system_instruction: systemInstruction,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: BUILD_APP_SCHEMA,
+        },
+        store: false,
+      }),
+    );
+
+    const rawText = interaction.output_text?.trim() || '{}';
+    let parsed: Record<string, unknown> = {};
+    try {
+      parsed = JSON.parse(rawText) as Record<string, unknown>;
+    } catch {
+      res.status(502).json({ error: 'تعذّر تحليل بنية التطبيق المُولّد من النموذج. أعد المحاولة بوصف أوضح.' });
+      return;
+    }
+
+    const html = typeof parsed.html === 'string' ? parsed.html.trim() : '';
+    if (!html || html.length < 40) {
+      res.status(502).json({ error: 'لم يُرجع النموذج كود تطبيق كامل. أعد المحاولة.' });
+      return;
+    }
+
+    const allowedPerms = new Set(['storage', 'notify', 'tasks', 'notes']);
+    const rawPerms = Array.isArray(parsed.permissions) ? parsed.permissions : ['storage'];
+    const permissions = Array.from(
+      new Set(rawPerms.filter((p): p is string => typeof p === 'string' && allowedPerms.has(p))),
+    );
+    if (!permissions.includes('storage')) permissions.unshift('storage');
+
+    res.json({
+      model,
+      app: {
+        nameAr: clampString(parsed.nameAr, 60) || 'تطبيق جديد',
+        nameEn: clampString(parsed.nameEn, 60) || 'New App',
+        descriptionAr: clampString(parsed.descriptionAr, 220) || 'تطبيق مخصص تم إنشاؤه بواسطة مصنع التطبيقات.',
+        descriptionEn: clampString(parsed.descriptionEn, 220) || 'Custom app created with My-os App Factory.',
+        icon: clampString(parsed.icon, 24) || 'sparkle',
+        color: clampString(parsed.color, 24) || 'indigo',
+        permissions,
+        changelog: clampString(parsed.changelog, 240) || (mode === 'repair' ? 'Auto-repair applied' : mode === 'update' ? 'Updated app' : 'Initial build'),
+        html,
+      },
     });
   } catch (err) {
     const info = extractApiError(err);

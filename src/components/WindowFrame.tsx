@@ -1,11 +1,15 @@
 import React, { useRef, useState } from 'react';
-import { Maximize2, Minimize2, Minus, RotateCw, X } from 'lucide-react';
+import { Maximize2, Minimize2, Minus, Pin, PinOff, RotateCw, Waves, X } from 'lucide-react';
 import { SnapZone, WindowState } from '../types';
 import { useOS } from '../context/OSContext';
+import { useCustomApps } from '../context/CustomAppsContext';
+import { useWin11 } from '../context/Win11Context';
 import { APP_REGISTRY, getAppLabel } from '../engine/appRegistry';
-import { detectSnapZone, getSnapRect } from '../engine/snapping';
+import { getCustomAppDisplayName } from '../engine/customApps';
+import { detectSnapZone, getSnapRect, TASKBAR_SAFE_H, TOP_SAFE_H } from '../engine/snapping';
 import { useStrings } from '../i18n';
 import { AppIcon } from './AppIcon';
+import { CustomAppIcon } from './CustomAppIcon';
 import { WindowErrorBoundary } from './WindowErrorBoundary';
 
 interface WindowFrameProps {
@@ -23,6 +27,7 @@ export const WindowFrame: React.FC<WindowFrameProps> = ({
 }) => {
   const {
     settings,
+    visibleWindows,
     focusWindow,
     closeWindow,
     reloadWindow,
@@ -34,8 +39,12 @@ export const WindowFrame: React.FC<WindowFrameProps> = ({
     moveWindowToWorkspace,
   } = useOS();
   const s = useStrings(settings.language);
+  const { getAppById } = useCustomApps();
+  const { pinnedTopWindowIds, togglePinTopWindow } = useWin11();
+  const isPinnedTop = pinnedTopWindowIds.includes(win.id);
   const def = APP_REGISTRY[win.appId];
   const isRtl = settings.language === 'ar';
+  const customApp = win.appId === 'customapp' ? getAppById(win.payload?.customAppId) : undefined;
 
   const frameRef = useRef<HTMLElement>(null);
   const snapTimerRef = useRef<number | null>(null);
@@ -110,7 +119,7 @@ export const WindowFrame: React.FC<WindowFrameProps> = ({
       applyZone(drag.snapZone);
     } else if (dx !== 0 || dy !== 0) {
       const nextX = Math.max(-win.width + 120, Math.min(window.innerWidth - 120, drag.origX + dx));
-      const nextY = Math.max(0, Math.min(window.innerHeight - 92, drag.origY + dy));
+      const nextY = Math.max(TOP_SAFE_H, Math.min(window.innerHeight - TASKBAR_SAFE_H - 44, drag.origY + dy));
       moveWindow(win.id, nextX, nextY);
     }
 
@@ -141,7 +150,7 @@ export const WindowFrame: React.FC<WindowFrameProps> = ({
       def.minWidth,
       Math.min(window.innerWidth - 12, rs.origW + (isRtl ? -dx : dx)),
     );
-    const nextH = Math.max(def.minHeight, Math.min(window.innerHeight - 52, rs.origH + dy));
+    const nextH = Math.max(def.minHeight, Math.min(window.innerHeight - TOP_SAFE_H - TASKBAR_SAFE_H, rs.origH + dy));
     resizeWindow(win.id, nextW, nextH);
   };
 
@@ -159,22 +168,27 @@ export const WindowFrame: React.FC<WindowFrameProps> = ({
   const tx = dragOffset ? dragOffset.dx : 0;
   const ty = dragOffset ? dragOffset.dy : 0;
 
+  const effectiveZ = isPinnedTop ? Math.max(win.zIndex, 44) : win.zIndex;
+
   const frameStyle: React.CSSProperties = win.isMaximized
-    ? { top: 0, left: 0, right: 0, bottom: 48, zIndex: win.zIndex }
+    ? { top: TOP_SAFE_H + 4, left: 8, right: 8, bottom: TASKBAR_SAFE_H + 2, zIndex: effectiveZ }
     : {
         top: 0,
         left: 0,
         width: win.width,
         height: win.height,
-        zIndex: win.zIndex,
+        zIndex: effectiveZ,
         transform: `translate3d(${win.x + tx}px, ${win.y + ty}px, 0)`,
         willChange: dragOffset ? 'transform' : 'auto',
       };
 
+  const baseLabel = customApp
+    ? getCustomAppDisplayName(customApp, settings.language)
+    : getAppLabel(win.appId, settings.language);
   const titleLabel =
-    win.instanceNumber > 1
-      ? `${getAppLabel(win.appId, settings.language)} #${win.instanceNumber}`
-      : getAppLabel(win.appId, settings.language);
+    win.instanceNumber > 1 && !customApp
+      ? `${baseLabel} #${win.instanceNumber}`
+      : baseLabel;
 
   return (
     <section
@@ -184,24 +198,28 @@ export const WindowFrame: React.FC<WindowFrameProps> = ({
       onPointerDown={() => {
         if (!isActive) focusWindow(win.id);
       }}
-      className={`animate-window-pop fixed flex flex-col overflow-hidden bg-white dark:bg-slate-900 border ${
-        win.isMaximized ? 'rounded-none border-0' : 'rounded-xl'
+      className={`animate-window-pop fixed flex flex-col overflow-hidden ios-window border ${
+        win.isMaximized ? 'rounded-[22px]' : 'rounded-[26px]'
       } ${
         isActive
-          ? 'border-slate-900/20 dark:border-white/20 shadow-2xl shadow-slate-950/35'
-          : 'border-slate-900/12 dark:border-white/10 shadow-lg shadow-slate-950/20 opacity-96'
+          ? 'border-white/55 dark:border-white/18 shadow-2xl shadow-slate-950/32'
+          : 'border-white/30 dark:border-white/10 shadow-lg shadow-slate-950/18 opacity-96'
       }`}
     >
-      {/* Window Title Bar */}
+      {/* iOS 27 Liquid Glass Title Bar */}
       <div
         onPointerDown={handleHeaderPointerDown}
         onPointerMove={handleHeaderPointerMove}
         onPointerUp={handleHeaderPointerUp}
         onDoubleClick={() => toggleMaximizeWindow(win.id)}
-        className="relative h-10 px-3 flex items-center justify-between gap-2 bg-slate-100/95 dark:bg-slate-950/85 border-b border-slate-200/90 dark:border-slate-800 select-none shrink-0 touch-none cursor-grab active:cursor-grabbing"
+        className="relative h-11 px-3.5 flex items-center justify-between gap-2 bg-slate-100/75 dark:bg-slate-900/65 backdrop-blur-xl border-b border-slate-900/8 dark:border-white/10 select-none shrink-0 touch-none cursor-grab active:cursor-grabbing"
       >
         <div className="flex items-center gap-2 min-w-0">
-          <AppIcon appId={win.appId} size="sm" />
+          {customApp ? (
+            <CustomAppIcon icon={customApp.icon} color={customApp.color} size="sm" />
+          ) : (
+            <AppIcon appId={win.appId} size="sm" />
+          )}
           <h2 className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
             {titleLabel}
           </h2>
@@ -225,10 +243,41 @@ export const WindowFrame: React.FC<WindowFrameProps> = ({
 
           <button
             type="button"
+            onClick={() => togglePinTopWindow(win.id)}
+            title={isRtl ? 'تثبيت فوق الكل' : 'Always on Top'}
+            aria-label="Always on Top"
+            className={`w-7 h-7 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+              isPinnedTop
+                ? 'bg-indigo-500 text-white'
+                : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-900/8 dark:hover:bg-white/12'
+            }`}
+          >
+            {isPinnedTop ? <PinOff className="w-3 h-3" /> : <Pin className="w-3 h-3" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              visibleWindows.forEach((other) => {
+                if (other.id !== win.id && !other.isMinimized) {
+                  minimizeWindow(other.id);
+                }
+              });
+              focusWindow(win.id);
+            }}
+            title={isRtl ? 'تصغير النوافذ الأخرى (Aero Shake)' : 'Shake: Minimize Others'}
+            aria-label="Minimize others"
+            className="hidden sm:flex w-7 h-7 rounded-full items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-900/8 dark:hover:bg-white/12 transition-colors cursor-pointer"
+          >
+            <Waves className="w-3 h-3" />
+          </button>
+
+          <button
+            type="button"
             onClick={() => reloadWindow(win.id)}
             title={s.reloadWindow}
             aria-label={s.reloadWindow}
-            className="w-7 h-7 rounded-md flex items-center justify-center text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/80 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+            className="w-7 h-7 rounded-full flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-900/8 dark:hover:bg-white/12 transition-colors cursor-pointer"
           >
             <RotateCw className="w-3 h-3" />
           </button>
@@ -238,12 +287,12 @@ export const WindowFrame: React.FC<WindowFrameProps> = ({
             onClick={() => minimizeWindow(win.id)}
             title={s.minimize}
             aria-label={s.minimize}
-            className="w-9 h-7 rounded-md flex items-center justify-center text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/80 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+            className="w-7 h-7 rounded-full flex items-center justify-center bg-amber-400/20 hover:bg-amber-400 text-amber-700 dark:text-amber-300 hover:text-white transition-colors cursor-pointer"
           >
-            <Minus className="w-3.5 h-3.5" />
+            <Minus className="w-3 h-3" />
           </button>
 
-          {/* Maximize button with Windows 11 Snap Layouts Hover Picker */}
+          {/* Maximize button with Snap Layouts Hover Picker */}
           <div
             className="relative"
             onMouseEnter={() => {
@@ -260,7 +309,7 @@ export const WindowFrame: React.FC<WindowFrameProps> = ({
               onClick={() => toggleMaximizeWindow(win.id)}
               title={win.isMaximized ? s.restore : s.maximize}
               aria-label={win.isMaximized ? s.restore : s.maximize}
-              className="w-9 h-7 rounded-md flex items-center justify-center text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/80 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              className="w-7 h-7 rounded-full flex items-center justify-center bg-emerald-500/20 hover:bg-emerald-500 text-emerald-700 dark:text-emerald-300 hover:text-white transition-colors cursor-pointer"
             >
               {win.isMaximized ? (
                 <Minimize2 className="w-3 h-3" />
@@ -368,9 +417,9 @@ export const WindowFrame: React.FC<WindowFrameProps> = ({
             onClick={() => closeWindow(win.id)}
             title={s.close}
             aria-label={s.close}
-            className="w-9 h-7 rounded-md flex items-center justify-center text-slate-600 hover:text-white dark:text-slate-400 dark:hover:text-white hover:bg-rose-600 dark:hover:bg-rose-600 transition-colors cursor-pointer"
+            className="w-7 h-7 rounded-full flex items-center justify-center bg-rose-500/20 hover:bg-rose-500 text-rose-700 dark:text-rose-300 hover:text-white transition-colors cursor-pointer"
           >
-            <X className="w-3.5 h-3.5" />
+            <X className="w-3 h-3" />
           </button>
         </div>
       </div>

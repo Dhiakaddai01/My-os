@@ -42,10 +42,7 @@ interface ChatMessage {
 }
 
 const MODEL_OPTIONS: Array<{ id: AIModelChoice; labelAr: string; labelEn: string }> = [
-  { id: 'auto', labelAr: 'تلقائي ذكي (Auto)', labelEn: 'Auto Router' },
-  { id: 'gemini-3.5-flash-lite', labelAr: 'سريع (3.5 Flash Lite)', labelEn: 'Fast (3.5 Flash Lite)' },
-  { id: 'gemini-helium', labelAr: 'متوازن (Gemini Helium)', labelEn: 'Balanced (Gemini Helium)' },
-  { id: 'gemini-4-hydrogen', labelAr: 'تخطيط عميق (4 Hydrogen)', labelEn: 'Deep (4 Hydrogen)' },
+  { id: 'gemini-3.5-flash-lite', labelAr: 'Gemini 3.5 Flash Lite (الوحيد)', labelEn: 'Gemini 3.5 Flash Lite (Only Model)' },
 ];
 
 export const AITwinApp: React.FC<{ windowId: string; initialPrompt?: string }> = ({
@@ -217,12 +214,22 @@ export const AITwinApp: React.FC<{ windowId: string; initialPrompt?: string }> =
           signal: controller.signal,
         });
 
+        if (!res.reply.trim() && res.proposedActions.length === 0) {
+          throw new Error(
+            isAr
+              ? 'لم يُرجع النموذج رداً نصياً لهذه الرسالة. أعد المحاولة أو غيّر النموذج.'
+              : 'The model returned an empty reply. Please retry or choose another model.',
+          );
+        }
+
         setMessages((prev) => [
           ...prev,
           {
             id: `a-${Date.now()}`,
             role: 'assistant',
-            content: res.reply,
+            content:
+              res.reply.trim() ||
+              (isAr ? 'إجراءات مقترحة بناءً على طلبك:' : 'Proposed actions based on your request:'),
             model: res.model,
             reasoningSummary: res.reasoningSummary,
             actions: res.proposedActions,
@@ -744,48 +751,51 @@ export const AITwinApp: React.FC<{ windowId: string; initialPrompt?: string }> =
       {tab === 'engine' && (
         <div className="flex-1 overflow-y-auto os-scroll p-5 space-y-5 max-w-2xl text-xs">
           <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40 space-y-2">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-semibold">{isAr ? 'حالة اتصال الخادم (Proxy)' : 'Server Proxy Status'}</span>
-              <span
-                className={`px-2 py-0.5 rounded font-medium ${
-                  ai.status.configured
-                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                    : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                }`}
-              >
-                {ai.status.configured
-                  ? isAr
-                    ? 'متصل وجاهز'
-                    : 'Configured'
-                  : isAr
-                    ? 'المفتاح غير مهيّأ على الخادم'
-                    : 'Server key not set'}
-              </span>
+              <div className="flex items-center gap-2">
+                <span
+                  className={`font-medium ${
+                    ai.status.configured
+                      ? 'text-emerald-700 dark:text-emerald-300'
+                      : 'text-amber-700 dark:text-amber-300'
+                  }`}
+                >
+                  {ai.status.configured
+                    ? isAr
+                      ? 'متصل وجاهز'
+                      : 'Configured'
+                    : isAr
+                      ? 'المفتاح غير مهيّأ على الخادم'
+                      : 'Server key not set'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void ai.refreshStatus()}
+                  className="h-6 px-2.5 rounded-full border border-slate-300 dark:border-slate-700 hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer text-[11px]"
+                >
+                  {isAr ? 'تحديث' : 'Refresh'}
+                </button>
+              </div>
             </div>
-            <p className="text-[11px] text-slate-500">
+            <p className="text-[11px] text-slate-500 leading-relaxed">
               {isAr
-                ? 'يعمل المحرك عبر خادم التطبيق الآمن باستخدام مفتاح Google المرفق في Settings > Secrets دون تخزينه داخل المتصفح.'
-                : 'Requests route securely through the backend server using the key attached in Settings > Secrets.'}
+                ? 'لا يظهر حقل للمفتاح داخل نافذة النظام؛ يُضبط المتغير GEMINI_API_KEY من إعدادات منصة AI Studio الخارجية (Settings ثم Secrets) أو من ملف .env عند التشغيل على جهازك.'
+                : 'No key input is shown inside My-os; configure GEMINI_API_KEY in the AI Studio platform Settings > Secrets panel (outside this window) or in your local .env file.'}
             </p>
           </div>
 
           <div className="space-y-2">
-            <span className="font-semibold">{isAr ? 'اختيار النموذج' : 'Model Selection'}</span>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <span className="font-semibold">{isAr ? 'النموذج المعتمد الوحيد' : 'Active Model'}</span>
+            <div className="grid grid-cols-1 gap-2">
               {MODEL_OPTIONS.map((opt) => (
-                <button
+                <div
                   key={opt.id}
-                  type="button"
-                  onClick={() => ai.updateConfig({ model: opt.id })}
-                  className={`p-3 rounded-xl border text-start cursor-pointer transition-colors ${
-                    ai.config.model === opt.id
-                      ? 'border-blue-500 bg-blue-500/10 font-semibold'
-                      : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-900'
-                  }`}
+                  className="p-3 rounded-xl border border-blue-500 bg-blue-500/10 font-semibold"
                 >
                   <div>{isAr ? opt.labelAr : opt.labelEn}</div>
-                  <div className="text-[10px] font-mono-tabular text-slate-400 mt-0.5">{opt.id}</div>
-                </button>
+                  <div className="text-[10px] font-mono-tabular text-slate-500 mt-0.5">{opt.id}</div>
+                </div>
               ))}
             </div>
           </div>

@@ -8,6 +8,7 @@ import {
   Download,
   Info,
   Keyboard,
+  LayoutTemplate,
   Moon,
   Palette,
   Plus,
@@ -27,13 +28,15 @@ import {
 import { AccentColor, Language } from '../../types';
 import { useOS } from '../../context/OSContext';
 import { useAI } from '../../context/AIContext';
-import { AIModelChoice, AIPersonaMode, AIThinkingLevel } from '../../engine/aiKernel';
+import { AIPersonaMode, AIThinkingLevel } from '../../engine/aiKernel';
 import { useStrings } from '../../i18n';
 import { WALLPAPERS } from '../../data/wallpapers';
 import { PWAInstallButton } from '../PWAInstallButton';
+import { Win11SettingsPanel } from './Win11SettingsPanel';
 
 type SettingsTab =
   | 'system'
+  | 'win11'
   | 'ai'
   | 'personalization'
   | 'accessibility'
@@ -133,6 +136,7 @@ export const SettingsApp: React.FC<{ windowId: string }> = () => {
 
   const navItems: Array<{ id: SettingsTab; label: string; icon: React.ReactNode }> = [
     { id: 'system', label: s.system, icon: <SlidersHorizontal className="w-4 h-4" /> },
+    { id: 'win11', label: settings.language === 'ar' ? 'ويندوز 11' : 'Windows 11', icon: <LayoutTemplate className="w-4 h-4" /> },
     { id: 'ai', label: settings.language === 'ar' ? 'الذكاء والتوأم (AI)' : 'AI Core & Twin', icon: <Sparkles className="w-4 h-4" /> },
     { id: 'personalization', label: s.appearance, icon: <Palette className="w-4 h-4" /> },
     { id: 'accessibility', label: s.accessibility, icon: <Accessibility className="w-4 h-4" /> },
@@ -307,32 +311,58 @@ export const SettingsApp: React.FC<{ windowId: string }> = () => {
           </div>
         )}
 
+        {tab === 'win11' && <Win11SettingsPanel />}
+
         {tab === 'ai' && (
           <div className="space-y-5 max-w-2xl">
             <h2 className="text-lg font-semibold text-slate-900 dark:text-white">
               {settings.language === 'ar' ? 'نواة الذكاء الاصطناعي والتوأم الرقمي' : 'AI Core & Digital Twin'}
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              {settings.language === 'ar'
-                ? 'يعمل المحرك عبر خادم التطبيق الآمن بمفتاح Google المرفق في Settings > Secrets دون تخزينه داخل المتصفح.'
-                : 'Powered through the server proxy using the key configured in Settings > Secrets.'}
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <label className="space-y-1.5">
-                <span className="font-medium text-slate-700 dark:text-slate-300">
-                  {settings.language === 'ar' ? 'النموذج الافتراضي' : 'Default Model'}
+            <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40 space-y-2 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-slate-800 dark:text-slate-100">
+                  {settings.language === 'ar' ? 'حالة اتصال خادم الذكاء' : 'AI Server Status'}
                 </span>
-                <select
-                  value={ai.config.model}
-                  onChange={(e) => ai.updateConfig({ model: e.target.value as AIModelChoice })}
-                  className="w-full h-9 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 outline-none"
-                >
-                  <option value="auto">Auto Router</option>
-                  <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>
-                  <option value="gemini-helium">gemini-helium</option>
-                  <option value="gemini-4-hydrogen">gemini-4-hydrogen</option>
-                </select>
-              </label>
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`font-medium ${
+                      ai.status.configured
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-amber-600 dark:text-amber-400'
+                    }`}
+                  >
+                    {ai.status.configured
+                      ? settings.language === 'ar'
+                        ? 'متصل وجاهز'
+                        : 'Connected'
+                      : settings.language === 'ar'
+                        ? 'غير متصل بعد'
+                        : 'Not configured'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void ai.refreshStatus()}
+                    className="h-7 px-2.5 rounded-full border border-slate-300 dark:border-slate-700 hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    {settings.language === 'ar' ? 'تحديث الحالة' : 'Refresh'}
+                  </button>
+                </div>
+              </div>
+              <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                {settings.language === 'ar'
+                  ? 'لا يوجد حقل لإدخال مفتاح API داخل تطبيق My-os نفسه، لأن المفتاح يُدار خارجياً عبر الخادم فقط. لتفعيله، أضف المتغير GEMINI_API_KEY من إعدادات منصة AI Studio (خارج شاشة التطبيق: أيقونة الترس Settings ثم Secrets)، أو داخل ملف .env عند التشغيل المحلي على جهازك.'
+                  : 'There is no API key input inside My-os itself because keys are handled on the server only. Set GEMINI_API_KEY in the AI Studio platform Settings > Secrets panel (outside this app window), or in your local .env file when self-hosting.'}
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div className="space-y-1.5">
+                <span className="font-medium text-slate-700 dark:text-slate-300 block">
+                  {settings.language === 'ar' ? 'النموذج المعتمد' : 'Active Model'}
+                </span>
+                <div className="w-full h-9 px-3 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center font-mono-tabular text-xs">
+                  gemini-3.5-flash-lite
+                </div>
+              </div>
               <label className="space-y-1.5">
                 <span className="font-medium text-slate-700 dark:text-slate-300">
                   {settings.language === 'ar' ? 'عمق التفكير' : 'Thinking Level'}

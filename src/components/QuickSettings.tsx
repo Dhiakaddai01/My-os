@@ -1,10 +1,14 @@
 import React from 'react';
 import {
   BellOff,
+  Camera,
   Contrast,
   Globe,
   Moon,
   Settings,
+  Shield,
+  Stethoscope,
+  StickyNote,
   Sun,
   Sunset,
   Volume2,
@@ -13,6 +17,8 @@ import {
 } from 'lucide-react';
 import { Language } from '../types';
 import { useOS } from '../context/OSContext';
+import { useAI } from '../context/AIContext';
+import { useWin11 } from '../context/Win11Context';
 import { useStrings } from '../i18n';
 
 export const QuickSettings: React.FC = () => {
@@ -23,7 +29,10 @@ export const QuickSettings: React.FC = () => {
     setQuickSettingsOpen,
     openApp,
   } = useOS();
+  const ai = useAI();
+  const win11 = useWin11();
   const s = useStrings(settings.language);
+  const isAr = settings.language === 'ar';
 
   if (!quickSettingsOpen) return null;
 
@@ -42,13 +51,13 @@ export const QuickSettings: React.FC = () => {
     <button
       type="button"
       onClick={onClick}
-      className="flex flex-col items-center gap-1.5 cursor-pointer"
+      className="flex flex-col items-center gap-1.5 cursor-pointer group"
     >
       <span
-        className={`w-full h-11 rounded-lg flex items-center justify-center border transition-colors ${
+        className={`w-full h-12 rounded-[18px] flex items-center justify-center border transition-all duration-150 group-active:scale-95 ${
           active
-            ? 'text-white border-transparent'
-            : 'bg-white/70 dark:bg-slate-800/70 border-slate-900/10 dark:border-white/10 text-slate-800 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-700'
+            ? 'text-white border-transparent shadow-md'
+            : 'bg-white/65 dark:bg-white/10 border-white/40 dark:border-white/12 text-slate-800 dark:text-slate-100 hover:bg-white/85 dark:hover:bg-white/16'
         }`}
         style={active ? { backgroundColor: 'var(--os-accent)' } : undefined}
       >
@@ -62,9 +71,18 @@ export const QuickSettings: React.FC = () => {
     <div className="fixed inset-0 z-[70]" onClick={() => setQuickSettingsOpen(false)}>
       <div
         onClick={(e) => e.stopPropagation()}
-        className="animate-flyout-up fixed bottom-14 end-3 w-[340px] max-w-[calc(100vw-20px)] rounded-2xl win-mica border border-slate-900/12 dark:border-white/12 shadow-2xl overflow-hidden text-slate-900 dark:text-slate-100"
+        className="animate-flyout-down fixed top-12 end-3 w-[348px] max-w-[calc(100vw-24px)] rounded-[28px] ios-glass border border-white/45 dark:border-white/14 overflow-hidden text-slate-900 dark:text-slate-100"
       >
         <div className="p-4 space-y-4">
+          <div className="flex items-center justify-between px-1">
+            <span className="text-xs font-semibold">
+              {isAr ? 'مركز التحكم' : settings.language === 'fr' ? 'Centre de contrôle' : 'Control Center'}
+            </span>
+            <span className="text-[10px] font-mono-tabular text-slate-500 dark:text-slate-400">
+              My-os 27
+            </span>
+          </div>
+
           <div className="grid grid-cols-3 gap-2.5">
             <TileButton
               active={settings.theme === 'dark'}
@@ -85,6 +103,12 @@ export const QuickSettings: React.FC = () => {
               label={s.dnd}
             />
             <TileButton
+              active={ai.config.localOnly}
+              onClick={() => ai.updateConfig({ localOnly: !ai.config.localOnly })}
+              icon={<Shield className="w-4 h-4" />}
+              label={isAr ? 'محلي فقط' : 'Local AI'}
+            />
+            <TileButton
               active={false}
               onClick={cycleLang}
               icon={<Globe className="w-4 h-4" />}
@@ -96,18 +120,12 @@ export const QuickSettings: React.FC = () => {
               icon={<Contrast className="w-4 h-4" />}
               label={s.highContrast}
             />
-            <TileButton
-              active={settings.reducedMotion}
-              onClick={() => updateSettings({ reducedMotion: !settings.reducedMotion })}
-              icon={<Zap className="w-4 h-4" />}
-              label={s.reducedMotion}
-            />
           </div>
 
-          {/* Real Brightness Slider */}
-          <div className="space-y-2 pt-1">
+          {/* Brightness & Volume Pill Sliders */}
+          <div className="rounded-[22px] p-3.5 bg-white/55 dark:bg-white/8 border border-white/35 dark:border-white/10 space-y-3">
             <div className="flex items-center gap-3">
-              <Sun className="w-4 h-4 text-slate-600 dark:text-slate-300 shrink-0" />
+              <Sun className="w-4 h-4 text-amber-500 shrink-0" />
               <input
                 type="range"
                 min={50}
@@ -120,15 +138,14 @@ export const QuickSettings: React.FC = () => {
               <span className="text-[11px] font-mono-tabular w-9 text-end">{settings.brightness}%</span>
             </div>
 
-            {/* Real Volume Slider */}
             <div className="flex items-center gap-3">
               <button
                 type="button"
                 onClick={() => updateSettings({ muted: !settings.muted })}
                 aria-label={s.muted}
-                className="text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer shrink-0"
+                className="text-slate-700 dark:text-slate-200 hover:opacity-80 cursor-pointer shrink-0"
               >
-                {settings.muted ? <VolumeX className="w-4 h-4 text-rose-500" /> : <Volume2 className="w-4 h-4" />}
+                {settings.muted ? <VolumeX className="w-4 h-4 text-rose-500" /> : <Volume2 className="w-4 h-4 text-sky-500" />}
               </button>
               <input
                 type="range"
@@ -146,18 +163,73 @@ export const QuickSettings: React.FC = () => {
               </span>
             </div>
           </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                updateSettings({ reducedMotion: !settings.reducedMotion });
+              }}
+              className={`flex-1 h-9 px-3 rounded-full text-[11px] font-medium flex items-center justify-center gap-1.5 border transition-colors cursor-pointer whitespace-nowrap ${
+                settings.reducedMotion
+                  ? 'text-white border-transparent'
+                  : 'bg-white/60 dark:bg-white/10 border-white/35 dark:border-white/10 hover:bg-white/80 dark:hover:bg-white/16'
+              }`}
+              style={settings.reducedMotion ? { backgroundColor: 'var(--os-accent)' } : undefined}
+            >
+              <Zap className="w-3.5 h-3.5" />
+              <span>{s.reducedMotion}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setQuickSettingsOpen(false);
+                openApp('doctor');
+              }}
+              className="flex-1 h-9 px-3 rounded-full text-[11px] font-semibold flex items-center justify-center gap-1.5 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Stethoscope className="w-3.5 h-3.5" />
+              <span>{isAr ? 'طبيب النظام' : 'Doctor'}</span>
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                win11.addStickyNote('amber');
+                setQuickSettingsOpen(false);
+              }}
+              className="flex-1 h-8 px-2.5 rounded-full text-[11px] font-medium flex items-center justify-center gap-1 bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-300 cursor-pointer"
+            >
+              <StickyNote className="w-3.5 h-3.5" />
+              <span>{isAr ? 'ملاحظة لاصقة' : 'Sticky Note'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                win11.setSnippingOpen(true);
+                setQuickSettingsOpen(false);
+              }}
+              className="flex-1 h-8 px-2.5 rounded-full text-[11px] font-medium flex items-center justify-center gap-1 bg-sky-500/15 hover:bg-sky-500/25 text-sky-800 dark:text-sky-300 cursor-pointer"
+            >
+              <Camera className="w-3.5 h-3.5" />
+              <span>{isAr ? 'قص الشاشة' : 'Snip'}</span>
+            </button>
+          </div>
         </div>
 
-        <div className="px-4 py-2.5 bg-slate-900/5 dark:bg-slate-950/45 border-t border-slate-900/8 dark:border-white/8 flex items-center justify-between text-xs">
-          <span className="text-slate-600 dark:text-slate-400">{s.quickSettings}</span>
+        <div className="px-4 py-2.5 bg-slate-900/4 dark:bg-white/5 border-t border-slate-900/8 dark:border-white/10 flex items-center justify-between text-xs">
+          <span className="text-slate-600 dark:text-slate-300">{s.quickSettings}</span>
           <button
             type="button"
             onClick={() => {
               setQuickSettingsOpen(false);
               openApp('settings');
             }}
-            className="p-1.5 rounded-lg hover:bg-slate-900/10 dark:hover:bg-white/10 cursor-pointer"
-            title={getSettingsLabel(settings.language)}
+            className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-slate-900/10 dark:hover:bg-white/12 cursor-pointer"
+            title={isAr ? 'الإعدادات' : settings.language === 'fr' ? 'Paramètres' : 'Settings'}
           >
             <Settings className="w-4 h-4" />
           </button>
@@ -166,9 +238,3 @@ export const QuickSettings: React.FC = () => {
     </div>
   );
 };
-
-function getSettingsLabel(lang: Language) {
-  if (lang === 'ar') return 'الإعدادات';
-  if (lang === 'fr') return 'Paramètres';
-  return 'Settings';
-}

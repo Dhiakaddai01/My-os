@@ -1,13 +1,15 @@
-import React, { Suspense, useState } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
 import {
   Activity,
   FilePlus,
   FolderPlus,
+  Hammer,
   Image,
   LayoutGrid,
   Lock,
   Moon,
   Play,
+  Stethoscope,
   Sun,
   Terminal,
   X,
@@ -15,10 +17,15 @@ import {
 import { AppId, SnapZone, WindowState } from './types';
 import { OSProvider, useOS } from './context/OSContext';
 import { AIProvider } from './context/AIContext';
+import { CustomAppsProvider } from './context/CustomAppsContext';
+import { Win11Provider, useWin11 } from './context/Win11Context';
 import { APP_REGISTRY } from './engine/appRegistry';
+import { kernel } from './engine/kernel';
 import { getSnapRect } from './engine/snapping';
+import { workflowStore } from './engine/workflows';
 import { useStrings } from './i18n';
 import { WALLPAPERS } from './data/wallpapers';
+import { StatusBar } from './components/StatusBar';
 import { Taskbar } from './components/Taskbar';
 import { StartMenu } from './components/StartMenu';
 import { QuickSettings } from './components/QuickSettings';
@@ -33,26 +40,83 @@ import { WindowFrame } from './components/WindowFrame';
 import { CommandLauncher } from './components/CommandLauncher';
 import { WindowSwitcher } from './components/WindowSwitcher';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { StickyNotesLayer } from './components/StickyNotesLayer';
+import { EmojiPickerOverlay } from './components/EmojiPickerOverlay';
+import { SnippingToolOverlay } from './components/SnippingToolOverlay';
+import { RootErrorBoundary, WindowErrorBoundary } from './components/ErrorBoundary';
+import { SafeModeScreen } from './components/SafeModeScreen';
 
 const LazyWindowContent: React.FC<{ win: WindowState }> = ({ win }) => {
+  const { settings, reloadWindow, closeWindow, openApp } = useOS();
   const entry = APP_REGISTRY[win.appId];
   const Comp = entry.component;
   return (
-    <Suspense
-      fallback={
-        <div className="flex-1 flex items-center justify-center text-xs text-slate-400">
-          Loading...
-        </div>
-      }
+    <WindowErrorBoundary
+      windowId={win.id}
+      appId={win.appId}
+      language={settings.language}
+      onReload={() => reloadWindow(win.id)}
+      onClose={() => closeWindow(win.id)}
+      onOpenDoctor={() => openApp('doctor')}
     >
-      <Comp
-        windowId={win.id}
-        fileId={win.payload?.fileId}
-        initialFolderId={win.payload?.initialFolderId}
-        initialPrompt={win.payload?.initialPrompt}
-      />
-    </Suspense>
+      <Suspense
+        fallback={
+          <div className="flex-1 flex items-center justify-center text-xs text-slate-400">
+            Loading...
+          </div>
+        }
+      >
+        <Comp
+          windowId={win.id}
+          fileId={win.payload?.fileId}
+          initialFolderId={win.payload?.initialFolderId}
+          initialPrompt={win.payload?.initialPrompt}
+          customAppId={win.payload?.customAppId}
+        />
+      </Suspense>
+    </WindowErrorBoundary>
   );
+};
+
+const KernelBridge: React.FC = () => {
+  const { windows, settings, pushNotification } = useOS();
+
+  useEffect(() => {
+    kernel.syncWindows(windows, settings.userName);
+  }, [windows, settings.userName]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (!kernel.isServiceActive('crond')) return;
+      const now = Date.now();
+      for (const job of kernel.getCronJobs()) {
+        if (!job.enabled) continue;
+        const lastMs = job.lastRunAt ? new Date(job.lastRunAt).getTime() : 0;
+        if (now - lastMs >= job.intervalSec * 1000) {
+          kernel.markCronJobExecuted(job.id);
+          const cmd = job.command.trim();
+          if (cmd.toLowerCase().startsWith('notify ')) {
+            const msg = cmd.slice(7).trim();
+            if (msg) pushNotification(`cron: ${job.label}`, msg, 'info');
+          }
+          kernel.log('CRON', 'info', `executed "${job.label}" (${cmd})`);
+        }
+      }
+      // Execute scheduled My-os Workflows (schedule_min)
+      for (const wf of workflowStore.getRules()) {
+        if (!wf.enabled || wf.trigger !== 'schedule_min') continue;
+        const mins = Math.max(1, parseInt(wf.triggerParam || '15', 10) || 15);
+        const lastMs = wf.lastRunAt ? new Date(wf.lastRunAt).getTime() : 0;
+        if (now - lastMs >= mins * 60_000) {
+          pushNotification(`Workflow: ${wf.name}`, wf.actionTemplate.replace(/\{\{date\}\}/g, new Date().toISOString().slice(0, 10)), 'info');
+          workflowStore.markRun(wf.id, 'ok', `Scheduled run (${mins}m)`);
+        }
+      }
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [pushNotification]);
+
+  return null;
 };
 
 const DesktopShell: React.FC = () => {
@@ -70,15 +134,72 @@ const DesktopShell: React.FC = () => {
     toasts,
     dismissToast,
     files,
+    hydrated,
   } = useOS();
+  const win11 = useWin11();
   const s = useStrings(settings.language);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
   const [snapPreview, setSnapPreview] = useState<SnapZone>(null);
   const [desktopDragging, setDesktopDragging] = useState(false);
   const [wallpaperFailed, setWallpaperFailed] = useState<Record<string, boolean>>({});
+  const [currentHour, setCurrentHour] = useState(() => new Date().getHours());
+  const [safeMode, setSafeMode] = useState(() => {
+    try {
+      return typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('safemode') === '1';
+    } catch {
+      return false;
+    }
+  });
 
+  // #4 Per-workspace wallpaper fallback to global wallpaper
+  const activeWallpaperId =
+    win11.workspaceWallpapers[settings.activeWorkspaceId] || settings.wallpaperId;
   const wallpaper =
-    WALLPAPERS.find((w) => w.id === settings.wallpaperId) ?? WALLPAPERS[0];
+    WALLPAPERS.find((w) => w.id === activeWallpaperId) ?? WALLPAPERS[0];
+
+  // #30 Emoji picker (Ctrl+./Cmd+.) & #23 Snipping Tool (Alt+Shift+S)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === '.') {
+        e.preventDefault();
+        win11.setEmojiOpen((v) => !v);
+      } else if (e.altKey && e.shiftKey && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        win11.setSnippingOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [win11]);
+
+  // #34 Evaluate scheduled night light every minute
+  useEffect(() => {
+    const timer = window.setInterval(() => setCurrentHour(new Date().getHours()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const scheduledNightLight = (() => {
+    const { enabled, startHour, endHour } = win11.nightLightSchedule;
+    if (!enabled || startHour === endHour) return false;
+    return startHour < endHour
+      ? currentHour >= startHour && currentHour < endHour
+      : currentHour >= startHour || currentHour < endHour;
+  })();
+
+  // #39 Auto-launch startup apps once per browser session
+  useEffect(() => {
+    if (!hydrated || win11.startupAppIds.length === 0) return;
+    const key = 'myos_startup_done_v1';
+    try {
+      if (sessionStorage.getItem(key)) return;
+      sessionStorage.setItem(key, '1');
+    } catch {
+      return;
+    }
+    win11.startupAppIds.forEach((appId) => {
+      if (APP_REGISTRY[appId]) openApp(appId);
+    });
+  }, [hydrated, win11.startupAppIds, openApp]);
 
   const handleDesktopContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -177,7 +298,7 @@ const DesktopShell: React.FC = () => {
             width: Math.max(0, snapRect.width - 8),
             height: Math.max(0, snapRect.height - 8),
           }}
-          className="fixed z-[45] rounded-xl bg-blue-500/20 border-2 border-blue-400/70 backdrop-blur-xs pointer-events-none transition-all duration-100"
+          className="fixed z-[45] rounded-[24px] bg-sky-500/18 border-2 border-white/60 backdrop-blur-md pointer-events-none transition-all duration-150"
         />
       )}
 
@@ -196,7 +317,8 @@ const DesktopShell: React.FC = () => {
         ))}
       </main>
 
-      {/* Windows 11 Taskbar & Flyouts */}
+      {/* iOS 27 Status Bar + Dynamic Island + Floating Dock & Overlays */}
+      <StatusBar />
       <Taskbar />
       <StartMenu />
       <QuickSettings />
@@ -204,18 +326,34 @@ const DesktopShell: React.FC = () => {
       <WidgetsBoard />
       <TaskView />
 
-      {/* Floating Toasts */}
+      {/* iOS 27 Top Notification Banners (#35 grouped clear-all) */}
       {toasts.length > 0 && (
-        <div className="fixed bottom-16 end-3 z-[85] flex flex-col gap-2 w-72 max-w-[calc(100vw-24px)] pointer-events-none">
+        <div className="fixed top-12 end-3 z-[85] flex flex-col gap-2 w-80 max-w-[calc(100vw-24px)] pointer-events-none">
+          {toasts.length > 1 && (
+            <div className="pointer-events-auto flex items-center justify-between px-3 py-1 rounded-full ios-glass border border-white/40 dark:border-white/12 text-[11px] text-slate-700 dark:text-slate-200">
+              <span className="font-medium">
+                {settings.language === 'ar'
+                  ? `${toasts.length} إشعارات مجمعة`
+                  : `${toasts.length} notifications`}
+              </span>
+              <button
+                type="button"
+                onClick={() => toasts.forEach((t) => dismissToast(t.id))}
+                className="font-semibold text-blue-600 dark:text-sky-400 hover:underline cursor-pointer"
+              >
+                {settings.language === 'ar' ? 'مسح الكل' : 'Clear all'}
+              </button>
+            </div>
+          )}
           {toasts.map((toast) => (
             <div
               key={toast.id}
-              className="pointer-events-auto rounded-xl win-mica border border-slate-900/12 dark:border-white/12 shadow-xl px-3.5 py-2.5 flex items-start justify-between gap-2 text-xs text-slate-900 dark:text-slate-100"
+              className="animate-flyout-down pointer-events-auto rounded-[22px] ios-glass border border-white/45 dark:border-white/14 px-4 py-3 flex items-start justify-between gap-2 text-xs text-slate-900 dark:text-slate-100"
             >
               <div className="min-w-0">
                 <div className="font-semibold truncate">{toast.title}</div>
                 {toast.body && (
-                  <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5 truncate">
+                  <div className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5 truncate">
                     {toast.body}
                   </div>
                 )}
@@ -223,7 +361,7 @@ const DesktopShell: React.FC = () => {
               <button
                 type="button"
                 onClick={() => dismissToast(toast.id)}
-                className="p-0.5 rounded hover:bg-slate-900/10 dark:hover:bg-white/10 cursor-pointer shrink-0"
+                className="p-1 rounded-full hover:bg-slate-900/10 dark:hover:bg-white/10 cursor-pointer shrink-0"
               >
                 <X className="w-3 h-3" />
               </button>
@@ -297,6 +435,22 @@ const DesktopShell: React.FC = () => {
           </button>
           <button
             type="button"
+            onClick={() => quickLaunch('factory')}
+            className="w-full px-3 py-2 flex items-center gap-2.5 hover:bg-slate-900/8 dark:hover:bg-white/10 cursor-pointer text-start"
+          >
+            <Hammer className="w-3.5 h-3.5 text-indigo-500" />
+            <span>{settings.language === 'ar' ? 'مصنع التطبيقات' : 'App Factory'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => quickLaunch('doctor')}
+            className="w-full px-3 py-2 flex items-center gap-2.5 hover:bg-slate-900/8 dark:hover:bg-white/10 cursor-pointer text-start"
+          >
+            <Stethoscope className="w-3.5 h-3.5 text-emerald-500" />
+            <span>{settings.language === 'ar' ? 'طبيب النظام' : 'System Doctor'}</span>
+          </button>
+          <button
+            type="button"
             onClick={() => quickLaunch('taskmanager')}
             className="w-full px-3 py-2 flex items-center gap-2.5 hover:bg-slate-900/8 dark:hover:bg-white/10 cursor-pointer text-start"
           >
@@ -342,6 +496,10 @@ const DesktopShell: React.FC = () => {
       )}
 
       {/* System Overlays */}
+      <KernelBridge />
+      <StickyNotesLayer />
+      <EmojiPickerOverlay />
+      <SnippingToolOverlay />
       <WindowSwitcher />
       <CommandLauncher />
       <RunDialog />
@@ -349,24 +507,32 @@ const DesktopShell: React.FC = () => {
       <LockScreen />
       <OfflineIndicator language={settings.language} />
 
-      {/* Real Night Light Screen Filter */}
-      {settings.nightLight && (
+      {/* Real Night Light Screen Filter (#34 manual or scheduled) */}
+      {(settings.nightLight || scheduledNightLight) && (
         <div
           aria-hidden="true"
           className="fixed inset-0 z-[250] pointer-events-none"
           style={{ backgroundColor: 'rgba(255, 147, 41, 0.14)' }}
         />
       )}
+
+      {safeMode && <SafeModeScreen onExit={() => setSafeMode(false)} />}
     </div>
   );
 };
 
 export default function App() {
   return (
-    <OSProvider>
-      <AIProvider>
-        <DesktopShell />
-      </AIProvider>
-    </OSProvider>
+    <RootErrorBoundary>
+      <OSProvider>
+        <AIProvider>
+          <CustomAppsProvider>
+            <Win11Provider>
+              <DesktopShell />
+            </Win11Provider>
+          </CustomAppsProvider>
+        </AIProvider>
+      </OSProvider>
+    </RootErrorBoundary>
   );
 }

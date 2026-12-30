@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Copy, Download, FilePlus, Search, Sparkles, Trash2, WrapText, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { CheckCheck, Copy, Download, FileCode, FilePlus, Search, Sparkles, Trash2, WrapText, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { useOS } from '../../context/OSContext';
 import { useAI } from '../../context/AIContext';
 import { buildPersonaSystemInstruction, estimateTokens, transformWithAI } from '../../engine/aiKernel';
@@ -90,6 +90,72 @@ export const NotesApp: React.FC<NotesAppProps> = ({ fileId }) => {
     a.download = selectedFile.name;
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const handleExportStyledHtml = () => {
+    if (!selectedFile) return;
+    const esc = (str: string) =>
+      str
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    const dir = settings.language === 'ar' ? 'rtl' : 'ltr';
+    const doc = `<!doctype html>
+<html lang="${settings.language}" dir="${dir}">
+<head>
+<meta charset="utf-8" />
+<title>${esc(selectedFile.name)}</title>
+<style>
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; max-width: 780px; margin: 40px auto; padding: 0 24px; color: #0f172a; line-height: 1.7; }
+  h1 { font-size: 22px; border-bottom: 2px solid #0284c7; padding-bottom: 10px; }
+  pre { white-space: pre-wrap; font-family: inherit; font-size: 15px; }
+  footer { margin-top: 32px; font-size: 11px; color: #64748b; }
+</style>
+</head>
+<body>
+  <h1>${esc(selectedFile.name)}</h1>
+  <pre>${esc(selectedFile.content ?? '')}</pre>
+  <footer>Exported from My-os · ${esc(new Date().toLocaleString())}</footer>
+</body>
+</html>`;
+    const blob = new Blob([doc], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${selectedFile.name.replace(/\.[^.]+$/, '') || 'note'}.html`;
+    a.click();
+    URL.revokeObjectURL(url);
+    pushNotification(
+      settings.language === 'ar' ? 'تم تصدير HTML جاهز للطباعة كـ PDF' : 'Exported printable HTML (PDF-ready)',
+      selectedFile.name,
+      'success'
+    );
+  };
+
+  const handleAIProofread = async () => {
+    if (!selectedFile || aiBusy || ai.config.localOnly) return;
+    const text = selectedFile.content ?? '';
+    if (!text.trim()) return;
+    setAiBusy(true);
+    try {
+      const res = await transformWithAI({
+        text,
+        task: 'Proofread and fix spelling/grammar errors in this text while keeping the exact meaning and language.',
+        systemInstruction: buildPersonaSystemInstruction(ai.config, settings.language, 'transform'),
+        model: 'gemini-3.5-flash-lite',
+      });
+      if (res.output) updateFileNode(selectedFile.id, { content: res.output });
+      pushNotification(
+        settings.language === 'ar' ? 'تم التدقيق الإملائي واللغوي' : 'Proofread complete',
+        selectedFile.name,
+        'success'
+      );
+    } catch (err) {
+      pushNotification(err instanceof Error ? err.message : String(err), undefined, 'error');
+    } finally {
+      setAiBusy(false);
+    }
   };
 
   const handleAIRefine = async () => {
@@ -245,6 +311,23 @@ export const NotesApp: React.FC<NotesAppProps> = ({ fileId }) => {
               className="p-1.5 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
             >
               <Copy className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              disabled={aiBusy}
+              onClick={() => void handleAIProofread()}
+              title={settings.language === 'ar' ? 'تدقيق إملائي ولغوي بالذكاء' : 'AI Proofread'}
+              className="p-1.5 rounded-md text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 cursor-pointer disabled:opacity-50"
+            >
+              <CheckCheck className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={handleExportStyledHtml}
+              title={settings.language === 'ar' ? 'تصدير HTML / PDF' : 'Export HTML / PDF'}
+              className="p-1.5 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              <FileCode className="w-3.5 h-3.5" />
             </button>
             <button
               type="button"

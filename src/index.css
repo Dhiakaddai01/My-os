@@ -84,25 +84,84 @@
   }
 }
 
-/* Windows 11 Mica / Acrylic inspired clean surfaces */
+/* iOS 27 Liquid Glass surfaces (dual light/dark parity, zero inversion hacks) */
+.ios-glass,
 .win-mica {
-  background-color: rgba(243, 246, 250, 0.84);
-  backdrop-filter: blur(28px) saturate(150%);
+  background-color: rgba(248, 250, 255, 0.78);
+  backdrop-filter: blur(34px) saturate(190%);
+  -webkit-backdrop-filter: blur(34px) saturate(190%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.35),
+    0 20px 50px -18px rgba(15, 23, 42, 0.28);
 }
 
+.dark .ios-glass,
 .dark .win-mica {
-  background-color: rgba(22, 27, 36, 0.82);
-  backdrop-filter: blur(28px) saturate(140%);
+  background-color: rgba(20, 24, 34, 0.74);
+  backdrop-filter: blur(34px) saturate(185%);
+  -webkit-backdrop-filter: blur(34px) saturate(185%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08),
+    0 24px 60px -16px rgba(0, 0, 0, 0.62);
 }
 
+.ios-statusbar {
+  background-color: rgba(248, 250, 255, 0.56);
+  backdrop-filter: blur(26px) saturate(180%);
+  -webkit-backdrop-filter: blur(26px) saturate(180%);
+  box-shadow: inset 0 -1px 0 rgba(15, 23, 42, 0.08);
+}
+
+.dark .ios-statusbar {
+  background-color: rgba(14, 17, 25, 0.54);
+  backdrop-filter: blur(26px) saturate(180%);
+  -webkit-backdrop-filter: blur(26px) saturate(180%);
+  box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.ios-dock,
 .win-taskbar {
-  background-color: rgba(243, 246, 252, 0.8);
-  backdrop-filter: blur(28px) saturate(160%);
+  background-color: rgba(250, 252, 255, 0.66);
+  backdrop-filter: blur(38px) saturate(210%);
+  -webkit-backdrop-filter: blur(38px) saturate(210%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    inset 0 -1px 0 rgba(15, 23, 42, 0.06),
+    0 18px 44px -14px rgba(15, 23, 42, 0.34);
 }
 
+.dark .ios-dock,
 .dark .win-taskbar {
-  background-color: rgba(20, 25, 34, 0.8);
-  backdrop-filter: blur(28px) saturate(150%);
+  background-color: rgba(24, 28, 39, 0.64);
+  backdrop-filter: blur(38px) saturate(200%);
+  -webkit-backdrop-filter: blur(38px) saturate(200%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.25),
+    0 20px 50px -12px rgba(0, 0, 0, 0.68);
+}
+
+.ios-island {
+  background-color: rgba(10, 12, 18, 0.92);
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 10px 28px -8px rgba(0, 0, 0, 0.52);
+}
+
+.ios-window {
+  background-color: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(30px) saturate(170%);
+  -webkit-backdrop-filter: blur(30px) saturate(170%);
+}
+
+.dark .ios-window {
+  background-color: rgba(17, 21, 30, 0.92);
+  backdrop-filter: blur(30px) saturate(170%);
+  -webkit-backdrop-filter: blur(30px) saturate(170%);
 }
 
 /* Custom subtle scrollbars */
@@ -116,18 +175,18 @@
 }
 
 .os-scroll::-webkit-scrollbar-thumb {
-  background: rgba(100, 116, 139, 0.35);
+  background: rgba(100, 116, 139, 0.32);
   border-radius: 999px;
 }
 
 .os-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(100, 116, 139, 0.55);
+  background: rgba(100, 116, 139, 0.52);
 }
 
 @keyframes window-pop {
   from {
     opacity: 0;
-    transform: scale(0.965) translateY(8px);
+    transform: scale(0.95) translateY(10px);
   }
   to {
     opacity: 1;
@@ -138,7 +197,18 @@
 @keyframes flyout-up {
   from {
     opacity: 0;
-    transform: translateY(14px) scale(0.985);
+    transform: translateY(16px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes flyout-down {
+  from {
+    opacity: 0;
+    transform: translateY(-12px) scale(0.975);
   }
   to {
     opacity: 1;
@@ -147,16 +217,21 @@
 }
 
 .animate-window-pop {
-  animation: window-pop 170ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: window-pop 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .animate-flyout-up {
-  animation: flyout-up 170ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: flyout-up 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.animate-flyout-down {
+  animation: flyout-down 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .animate-window-pop,
-  .animate-flyout-up {
+  .animate-flyout-up,
+  .animate-flyout-down {
     animation: none;
   }
 }

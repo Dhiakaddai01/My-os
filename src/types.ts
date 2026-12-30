@@ -16,7 +16,13 @@ export type AppId =
   | 'focus'
   | 'store'
   | 'hub'
-  | 'twin';
+  | 'twin'
+  | 'doctor'
+  | 'factory'
+  | 'codeide'
+  | 'workflows'
+  | 'workbench'
+  | 'customapp';
 
 export type Language = 'ar' | 'en' | 'fr';
 export type ThemeMode = 'light' | 'dark';
@@ -119,6 +125,7 @@ export interface WindowPayload {
   fileId?: string;
   initialFolderId?: string | null;
   initialPrompt?: string;
+  customAppId?: string;
 }
 
 export interface WindowState {

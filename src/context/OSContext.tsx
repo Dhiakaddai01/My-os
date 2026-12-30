@@ -27,7 +27,8 @@ import {
   saveWorkspaceAtomically,
   StoredSnapshot,
 } from '../engine/storage';
-import { clampWindowToViewport, computeTileLayout } from '../engine/snapping';
+import { clampWindowToViewport, computeTileLayout, TASKBAR_SAFE_H, TOP_SAFE_H } from '../engine/snapping';
+import { RepairPatch } from '../engine/systemRepair';
 import { perfMonitor } from '../engine/performance';
 import { DEFAULT_PLUGINS, matchShortcut } from '../engine/pluginSystem';
 import {
@@ -49,7 +50,7 @@ function createInitialWindows(): WindowState[] {
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
   const width = Math.min(def.defaultWidth, Math.max(320, vw - 90));
-  const height = Math.min(def.defaultHeight, Math.max(360, vh - 120));
+  const height = Math.min(def.defaultHeight, Math.max(360, vh - TOP_SAFE_H - TASKBAR_SAFE_H - 32));
   return [
     {
       id: 'win-notes-initial',
@@ -57,7 +58,7 @@ function createInitialWindows(): WindowState[] {
       workspaceId: 'ws-1',
       instanceNumber: 1,
       x: isNarrow ? 0 : Math.max(24, Math.round((vw - width) / 2)),
-      y: isNarrow ? 0 : Math.max(20, Math.round((vh - height - 52) / 2)),
+      y: isNarrow ? TOP_SAFE_H : Math.max(TOP_SAFE_H + 12, Math.round((vh - height + TOP_SAFE_H - TASKBAR_SAFE_H) / 2)),
       width,
       height,
       zIndex: 10,
@@ -168,6 +169,7 @@ interface OSContextValue {
   restoreSnapshotById: (id: string) => Promise<void>;
   exportWorkspaceJson: () => string;
   importWorkspaceJson: (jsonText: string) => Promise<boolean>;
+  applySystemRepair: (patch: RepairPatch) => Promise<void>;
   resetWorkspace: () => Promise<void>;
 }
 
@@ -301,13 +303,13 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               : DEFAULT_WORKSPACES,
         };
         setSettings(mergedSettings);
-        if (Array.isArray(d.files)) setFiles(d.files);
-        if (Array.isArray(d.tasks)) setTasks(d.tasks);
-        if (Array.isArray(d.events)) setEvents(d.events);
-        if (Array.isArray(d.plugins)) setPlugins(d.plugins);
-        if (Array.isArray(d.notifications)) setNotifications(d.notifications);
-        if (Array.isArray(d.recentFileIds)) setRecentFileIds(d.recentFileIds);
-        if (Array.isArray(d.clipboardHistory)) setClipboardHistory(d.clipboardHistory);
+        if (Array.isArray(d.files)) setFiles(d.files.filter((f) => f && typeof f === 'object' && typeof f.id === 'string'));
+        if (Array.isArray(d.tasks)) setTasks(d.tasks.filter((t) => t && typeof t === 'object' && typeof t.id === 'string'));
+        if (Array.isArray(d.events)) setEvents(d.events.filter((ev) => ev && typeof ev === 'object' && typeof ev.id === 'string'));
+        if (Array.isArray(d.plugins)) setPlugins(d.plugins.filter((p) => p && typeof p === 'object' && typeof p.id === 'string'));
+        if (Array.isArray(d.notifications)) setNotifications(d.notifications.filter((n) => n && typeof n === 'object'));
+        if (Array.isArray(d.recentFileIds)) setRecentFileIds(d.recentFileIds.filter((id) => typeof id === 'string'));
+        if (Array.isArray(d.clipboardHistory)) setClipboardHistory(d.clipboardHistory.filter((c) => c && typeof c === 'object'));
 
         if (Array.isArray(d.windows) && d.windows.length > 0) {
           const vw = window.innerWidth;
@@ -763,13 +765,16 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
         const isNarrow = vw < 768;
         const offset = (prev.filter((w) => w.workspaceId === wsId).length % 6) * 26;
         const width = Math.min(def.defaultWidth, Math.max(def.minWidth, vw - 48));
-        const height = Math.min(def.defaultHeight, Math.max(def.minHeight, vh - 88));
+        const height = Math.min(def.defaultHeight, Math.max(def.minHeight, vh - TOP_SAFE_H - TASKBAR_SAFE_H - 24));
         const x = isNarrow
           ? 0
           : Math.max(12, Math.min(vw - width - 12, Math.round((vw - width) / 2) + offset - 32));
         const y = isNarrow
-          ? 0
-          : Math.max(14, Math.min(vh - height - 64, Math.round((vh - height - 48) / 2) + offset - 28));
+          ? TOP_SAFE_H
+          : Math.max(
+              TOP_SAFE_H + 8,
+              Math.min(vh - height - TASKBAR_SAFE_H - 6, Math.round((vh - height + TOP_SAFE_H - TASKBAR_SAFE_H) / 2) + offset - 20),
+            );
         const newId = uid(`win-${appId}`);
         const durationMs = performance.now() - started;
         perfMonitor.recordAppOpen(appId, durationMs);
@@ -1174,6 +1179,35 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     [settings.language, pushNotification],
   );
 
+  const applySystemRepair = useCallback(
+    async (patch: RepairPatch) => {
+      await saveSnapshotNow(
+        settings.language === 'ar'
+          ? 'لقطة أمان قبل إصلاح النظام'
+          : 'Safety snapshot before System Doctor repair',
+      );
+      if (patch.settings) setSettings(patch.settings);
+      if (patch.files) setFiles(patch.files);
+      if (patch.tasks) setTasks(patch.tasks);
+      if (patch.events) setEvents(patch.events);
+      if (patch.windows) setWindows(patch.windows);
+      if (patch.plugins) setPlugins(patch.plugins);
+      logKernel(
+        'info',
+        'doctor',
+        `System repair applied (${patch.fixedCount} item(s) fixed)`,
+      );
+      pushNotification(
+        settings.language === 'ar' ? 'اكتمل إصلاح النظام بنجاح' : 'System repair completed',
+        settings.language === 'ar'
+          ? `تمت معالجة ${patch.fixedCount} عنصر مع حفظ لقطة استعادة تلقائية.`
+          : `Fixed ${patch.fixedCount} item(s) after saving a recovery snapshot.`,
+        'success',
+      );
+    },
+    [saveSnapshotNow, settings.language, logKernel, pushNotification],
+  );
+
   const resetWorkspace = useCallback(async () => {
     await clearAllStorage();
     undoStackRef.current = [];
@@ -1286,6 +1320,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       restoreSnapshotById,
       exportWorkspaceJson,
       importWorkspaceJson,
+      applySystemRepair,
       resetWorkspace,
     }),
     [
@@ -1369,6 +1404,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       restoreSnapshotById,
       exportWorkspaceJson,
       importWorkspaceJson,
+      applySystemRepair,
       resetWorkspace,
     ],
   );

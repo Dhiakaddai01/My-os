@@ -1,6 +1,6 @@
 import { CalendarEvent, FileNode, OSSettings, TaskItem, WindowState } from '../types';
 
-export type AIModelChoice = 'auto' | 'gemini-3.5-flash-lite' | 'gemini-helium' | 'gemini-4-hydrogen';
+export type AIModelChoice = 'gemini-3.5-flash-lite';
 export type AIThinkingLevel = 'low' | 'medium' | 'high';
 export type AIPersonaMode = 'twin' | 'advisor' | 'concise';
 
@@ -100,8 +100,8 @@ export function estimateTokens(text: string): number {
 
 export function getDefaultAIConfig(userName = 'المستخدم'): AIConfigState {
   return {
-    model: 'auto',
-    thinkingLevel: 'medium',
+    model: 'gemini-3.5-flash-lite',
+    thinkingLevel: 'low',
     localOnly: false,
     personaMode: 'twin',
     dailyTokenLimit: 120_000,
@@ -150,6 +150,7 @@ export function loadAIConfig(userName?: string): AIConfigState {
     return {
       ...def,
       ...parsed,
+      model: 'gemini-3.5-flash-lite',
       usage,
       persona: { ...def.persona, ...(parsed.persona ?? {}) },
       memories: Array.isArray(parsed.memories) ? parsed.memories : def.memories,
@@ -198,7 +199,7 @@ export function buildPersonaSystemInstruction(
       ? `
 You are integrated into My-os, a browser-based personal operating system.
 When the user asks to create/update files, add tasks, toggle tasks, schedule events, open apps, tile windows, switch desktops, send notifications, or change theme/language, propose concrete actions inside proposedActions.
-Valid appIds: files, notes, tasks, terminal, calendar, calculator, paint, clock, taskmanager, settings, browser, studio, media, vault, focus, store, hub, twin.
+Valid appIds: files, notes, tasks, terminal, calendar, calculator, paint, clock, taskmanager, settings, browser, studio, media, vault, focus, store, hub, twin, doctor, factory.
 Never propose destructive deletion actions. All actions require human approval before execution.
 For payloadJson, always return a valid JSON object string matching the action type:
 - create_file: {"name":"file.md","content":"..."}
@@ -319,39 +320,69 @@ export async function streamAIChat(params: {
 
   const decoder = new TextDecoder();
   let buffer = '';
-  let resolvedModel = params.model;
+  let resolvedModel: string = params.model;
   let fullText = '';
+
+  let sawDone = false;
+
+  const processChunk = (chunk: string) => {
+    const lines = chunk.split(/\r?\n/);
+    let eventName = 'message';
+    const dataLines: string[] = [];
+    for (const line of lines) {
+      if (line.startsWith('event:')) eventName = line.slice(6).trim();
+      else if (line.startsWith('data:')) dataLines.push(line.slice(5).trim());
+    }
+    const dataStr = dataLines.join('\n');
+    if (!dataStr) return;
+
+    let payload: Record<string, unknown> = {};
+    try {
+      payload = JSON.parse(dataStr) as Record<string, unknown>;
+    } catch {
+      return;
+    }
+
+    if (eventName === 'meta') {
+      if (typeof payload.model === 'string') resolvedModel = payload.model;
+      params.onMeta?.({
+        model: resolvedModel,
+        thinkingLevel: typeof payload.thinkingLevel === 'string' ? payload.thinkingLevel : 'default',
+      });
+    } else if (eventName === 'delta' && typeof payload.text === 'string' && payload.text) {
+      fullText += payload.text;
+      params.onDelta(payload.text);
+    } else if (eventName === 'error') {
+      throw new Error(typeof payload.error === 'string' ? payload.error : 'AI stream error');
+    } else if (eventName === 'done') {
+      sawDone = true;
+      if (typeof payload.model === 'string') resolvedModel = payload.model;
+    }
+  };
 
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
     buffer += decoder.decode(value, { stream: true });
 
-    const chunks = buffer.split('\n\n');
+    const chunks = buffer.split(/\r?\n\r?\n/);
     buffer = chunks.pop() ?? '';
 
     for (const chunk of chunks) {
-      const lines = chunk.split('\n');
-      let eventName = 'message';
-      let dataStr = '';
-      for (const line of lines) {
-        if (line.startsWith('event:')) eventName = line.slice(6).trim();
-        if (line.startsWith('data:')) dataStr += line.slice(5).trim();
-      }
-      if (!dataStr) continue;
-      const payload = JSON.parse(dataStr);
-      if (eventName === 'meta') {
-        resolvedModel = payload.model || resolvedModel;
-        params.onMeta?.({ model: resolvedModel, thinkingLevel: payload.thinkingLevel || 'default' });
-      } else if (eventName === 'delta' && payload.text) {
-        fullText += payload.text;
-        params.onDelta(payload.text);
-      } else if (eventName === 'error') {
-        throw new Error(payload.error || 'AI stream error');
-      } else if (eventName === 'done' && payload.model) {
-        resolvedModel = payload.model;
-      }
+      processChunk(chunk);
     }
+  }
+
+  if (buffer.trim()) {
+    processChunk(buffer);
+  }
+
+  if (!fullText.trim()) {
+    throw new Error(
+      sawDone
+        ? 'لم يُرجع النموذج نصاً في هذه الاستجابة.'
+        : 'انقطع البث المباشر قبل وصول الرد من الخادم.',
+    );
   }
 
   return { model: resolvedModel, fullText };
@@ -415,11 +446,45 @@ export async function transformWithAI(params: {
   const res = await fetch('/api/ai/transform', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...params, model: 'gemini-3.5-flash-lite' }),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data?.error || `HTTP ${res.status}`);
+  }
+  return { model: data.model || 'gemini-3.5-flash-lite', output: data.output || '' };
+}
+
+export interface GeneratedAppDraft {
+  nameAr: string;
+  nameEn: string;
+  descriptionAr: string;
+  descriptionEn: string;
+  icon: string;
+  color: string;
+  permissions: Array<'storage' | 'notify' | 'tasks' | 'notes'>;
+  changelog: string;
+  html: string;
+}
+
+export async function buildOrRepairAppWithAI(params: {
+  mode: 'create' | 'update' | 'repair';
+  prompt: string;
+  currentHtml?: string;
+  errorLog?: string;
+  language: OSSettings['language'];
+}): Promise<{ model: string; app: GeneratedAppDraft }> {
+  const res = await fetch('/api/ai/build-app', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(params),
   });
   const data = await res.json();
   if (!res.ok) {
     throw new Error(data?.error || `HTTP ${res.status}`);
   }
-  return { model: data.model || params.model, output: data.output || '' };
+  return {
+    model: data.model || 'gemini-3.5-flash-lite',
+    app: data.app as GeneratedAppDraft,
+  };
 }
